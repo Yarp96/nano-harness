@@ -30,7 +30,9 @@ def multiply(a: int, b: int) -> int:
 
 
 async def test_request_tools_are_tool_objects():
-    provider = FakeProvider(responses=[make_response(text="a"), make_response(text="b")])
+    provider = FakeProvider(
+        responses=[make_response(text="a"), make_response(text="b")]
+    )
     await generate(provider, "hi", tools=[add])
     await Agent(model=provider, tools=[add, multiply]).run("hi")
     assert provider.requests[0].tools == [add]

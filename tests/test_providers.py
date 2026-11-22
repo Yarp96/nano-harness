@@ -151,7 +151,12 @@ async def test_base_provider_complete_parses_structured():
 
 @pytest.mark.parametrize(
     ("status", "cls"),
-    [(429, RateLimitError), (401, AuthError), (400, InvalidRequestError), (None, ProviderError)],
+    [
+        (429, RateLimitError),
+        (401, AuthError),
+        (400, InvalidRequestError),
+        (None, ProviderError),
+    ],
 )
 async def test_base_provider_maps_sdk_errors(status, cls):
     p = DummyProvider()
@@ -221,3 +226,51 @@ async def test_loop_uses_default_model():
     p.build_request = spy  # type: ignore[method-assign]
     await generate(p, "hello")
     assert seen == ["my-model"]
+
+
+# --- structured output parsing (nested + type checks) ---
+
+
+@dataclass
+class Item:
+    name: str
+    qty: int
+
+
+@dataclass
+class Order:
+    id: str
+    items: list[Item]
+    ship: Item | None = None
+    total: float = 0.0
+
+
+def test_parse_structured_builds_nested_dataclasses():
+    o = parse_structured(
+        '{"id": "1", "items": [{"name": "a", "qty": 1}],'
+        ' "ship": {"name": "b", "qty": 2}, "total": 5}',
+        Order,
+    )
+    assert o == Order("1", [Item("a", 1)], Item("b", 2), 5.0)
+    assert isinstance(o.total, float)
+
+
+def test_parse_structured_optional_none():
+    o = parse_structured('{"id": "1", "items": [], "ship": null}', Order)
+    assert o.ship is None
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        '{"name": "a", "qty": "lots"}',  # wrong scalar type
+        '{"name": "a", "qty": true}',  # bool is not int
+        '{"name": 1, "qty": 1}',
+    ],
+)
+def test_parse_structured_rejects_wrong_types(data):
+    assert parse_structured(data, Item) is None
+
+
+def test_parse_structured_rejects_wrong_nested_type():
+    assert parse_structured('{"id": "1", "items": [{"name": "a"}]}', Order) is None

@@ -319,3 +319,13 @@ async def test_execute_tool_calls_unknown_tool():
     results = await execute_tool_calls([], calls)
     assert results[0].is_error is True
     assert "Unknown tool" in results[0].content
+
+
+async def test_dict_and_list_results_are_sent_as_json():
+    @tool
+    def info() -> dict:
+        """Info."""
+        return {"temp": 4, "ok": True}
+
+    r = await execute_tool(info, ToolCall(id="1", name="info", arguments={}))
+    assert r.content == '{"temp": 4, "ok": true}'

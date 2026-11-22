@@ -2,8 +2,20 @@ from __future__ import annotations
 
 import base64
 import json
+import types as _types
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Protocol, runtime_checkable
+from dataclasses import fields, is_dataclass
+from typing import (
+    Any,
+    ClassVar,
+    Literal,
+    Protocol,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    runtime_checkable,
+)
 
 from nano_harness.types.errors import (
     AuthError,
@@ -89,9 +101,47 @@ def parse_structured(data: str | dict | None, response_format: type) -> Any:
     try:
         if isinstance(data, str):
             data = json.loads(data)
-        return response_format(**data)
-    except (json.JSONDecodeError, TypeError):
+        return _convert(data, response_format)
+    except (json.JSONDecodeError, TypeError, ValueError):
         return None
+
+
+def _convert(value: Any, hint: Any) -> Any:
+    """Turn decoded JSON into `hint`, building nested dataclasses.
+
+    Raises TypeError/ValueError when the value doesn't match the type.
+    """
+    origin, args = get_origin(hint), get_args(hint)
+    if origin is Union or origin is _types.UnionType:  # Optional[T]
+        if value is None and type(None) in args:
+            return None
+        return _convert(value, next(a for a in args if a is not type(None)))
+    if is_dataclass(hint):
+        if not isinstance(value, dict):
+            raise TypeError(f"expected object for {hint.__name__}, got {value!r}")
+        hints = get_type_hints(hint)
+        return hint(
+            **{
+                f.name: _convert(value[f.name], hints[f.name])
+                for f in fields(hint)
+                if f.name in value
+            }
+        )
+    if hint is list or origin is list:
+        if not isinstance(value, list):
+            raise TypeError(f"expected list, got {value!r}")
+        return [_convert(v, args[0]) for v in value] if args else value
+    if origin is Literal:
+        if value not in args:
+            raise ValueError(f"{value!r} not one of {args}")
+        return value
+    if hint is float and isinstance(value, int) and not isinstance(value, bool):
+        return float(value)  # JSON has no int/float distinction
+    base = origin or hint
+    wrong = not isinstance(value, base) or (base is int and isinstance(value, bool))
+    if base in (str, int, float, bool, dict) and wrong:
+        raise TypeError(f"expected {base.__name__}, got {value!r}")
+    return value
 
 
 class BaseProvider(ABC):

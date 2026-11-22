@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -39,7 +40,9 @@ async def execute_tool(t: Tool, call: ToolCall) -> ToolResult:
         else:
             result = await coro
 
-        return ToolResult(call_id=call.id, name=call.name, content=str(result))
+        is_json = isinstance(result, (dict, list))
+        content = json.dumps(result) if is_json else str(result)
+        return ToolResult(call_id=call.id, name=call.name, content=content)
     except TimeoutError:
         return ToolResult(
             call_id=call.id,
