@@ -74,3 +74,42 @@ def test_provider_data_default_none():
     assert TextPart("x").provider_data is None
     assert ToolCall(id="1", name="f", arguments={}).provider_data is None
     assert ToolResult(call_id="1", name="f", content="x").provider_data is None
+
+
+# --- dump_messages / load_messages ---
+
+
+def test_dump_load_roundtrip_all_part_types():
+    import json
+
+    from nano_harness.messages import (
+        ImagePart,
+        Message,
+        ReasoningPart,
+        TextPart,
+        ToolCall,
+        ToolResult,
+        dump_messages,
+        load_messages,
+    )
+
+    history = [
+        Message(role="user", parts=[TextPart("hi"), ImagePart(data=b"\x89PNG")]),
+        Message(
+            role="assistant",
+            parts=[
+                ReasoningPart(
+                    text="thinking",
+                    provider_data={"provider": "google", "thought_signature": b"\x01"},
+                ),
+                ToolCall(id="c1", name="f", arguments={"x": [1, 2]}),
+            ],
+        ),
+        Message(
+            role="user",
+            parts=[ToolResult(call_id="c1", name="f", content="ok", is_error=True)],
+        ),
+    ]
+    data = json.loads(json.dumps(dump_messages(history)))  # must be JSON-safe
+    assert data[0]["parts"][1]["data"] == {"$bytes": "iVBORw=="}
+    assert load_messages(data) == history

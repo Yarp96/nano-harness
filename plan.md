@@ -81,6 +81,13 @@ Settled during design (2026-11-21):
     one conversation's history (`send()` / `stream()`), so `Agent` stays stateless
     and shareable. `examples/chat.py` is a terminal chat with `PrettyTracer` +
     `JSONLTracer` (traces saved to `traces/<chat-id>.jsonl`).
+17. **History is plain JSON** — `dump_messages()` / `load_messages()` turn a
+    history into JSON-safe dicts (bytes as `{"$bytes": base64}`), so chats can
+    be saved, replayed, or continued on another provider.
+18. **Span attributes** — `span(name, **attrs)` stamps attrs on every event inside
+    it; `Chat` uses this so every trace event carries `chat_id`.
+19. **Tool docs from docstrings** — a Google-style `Args:` section becomes
+    per-parameter `description`s in the tool schema.
 
 ---
 

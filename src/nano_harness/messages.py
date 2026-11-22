@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import base64
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 
@@ -98,6 +99,70 @@ class Response:
     @property
     def text(self) -> str:
         return self.message.text
+
+
+# --- JSON-safe (de)serialization of conversation history ---
+
+_PART_TYPES: dict[str, type] = {
+    "text": TextPart,
+    "image": ImagePart,
+    "tool_call": ToolCall,
+    "tool_result": ToolResult,
+    "reasoning": ReasoningPart,
+}
+_PART_NAMES = {cls: name for name, cls in _PART_TYPES.items()}
+
+
+def dump_messages(messages: list[Message]) -> list[dict]:
+    """Messages → plain JSON-safe dicts (e.g. to `json.dump` a chat history).
+
+    Bytes (images, Gemini thought signatures) become {"$bytes": "<base64>"}.
+    """
+    return [
+        {
+            "role": m.role,
+            "parts": [
+                {"type": _PART_NAMES[type(p)], **_encode(asdict(p))} for p in m.parts
+            ],
+        }
+        for m in messages
+    ]
+
+
+def load_messages(data: list[dict]) -> list[Message]:
+    """Inverse of `dump_messages`."""
+    return [
+        Message(
+            role=m["role"],
+            parts=[
+                _PART_TYPES[p["type"]](
+                    **_decode({k: v for k, v in p.items() if k != "type"})
+                )
+                for p in m["parts"]
+            ],
+        )
+        for m in data
+    ]
+
+
+def _encode(value: Any) -> Any:
+    if isinstance(value, bytes):
+        return {"$bytes": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, dict):
+        return {k: _encode(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_encode(v) for v in value]
+    return value
+
+
+def _decode(value: Any) -> Any:
+    if isinstance(value, dict):
+        if set(value) == {"$bytes"}:
+            return base64.b64decode(value["$bytes"])
+        return {k: _decode(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decode(v) for v in value]
+    return value
 
 
 @dataclass

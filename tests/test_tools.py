@@ -319,3 +319,34 @@ async def test_dict_and_list_results_are_sent_as_json():
 
     r = await execute_tool(info, ToolCall(id="1", name="info", arguments={}))
     assert r.content == '{"temp": 4, "ok": true}'
+
+
+def test_docstring_args_become_parameter_descriptions():
+    @tool
+    def search(query: str, limit: int = 5) -> str:
+        """Search the docs.
+
+        Args:
+            query: What to look for,
+                in plain words.
+            limit (int): Max results.
+
+        Returns:
+            Matching snippets.
+        """
+        return query
+
+    assert search.description == "Search the docs."
+    props = search.parameters["properties"]
+    assert props["query"]["description"] == "What to look for, in plain words."
+    assert props["limit"]["description"] == "Max results."
+
+
+def test_docstring_without_args_section_unchanged():
+    @tool
+    def ping(msg: str) -> str:
+        """Ping back."""
+        return msg
+
+    assert ping.description == "Ping back."
+    assert "description" not in ping.parameters["properties"]["msg"]

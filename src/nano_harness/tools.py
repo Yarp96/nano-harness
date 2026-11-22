@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import types as _types
 from collections.abc import Callable
 from dataclasses import MISSING, dataclass, fields, is_dataclass
@@ -27,18 +28,55 @@ class Tool:
 
 
 def tool(fn: Callable | None = None, *, timeout: float | None = None) -> Any:
-    """Turn a typed function into a Tool. Use as `@tool` or `@tool(timeout=10)`."""
+    """Turn a typed function into a Tool. Use as `@tool` or `@tool(timeout=10)`.
+
+    The docstring becomes the tool description; a Google-style `Args:` section
+    becomes per-parameter descriptions in the schema.
+    """
 
     def wrap(fn: Callable) -> Tool:
+        description, arg_docs = _split_docstring(inspect.getdoc(fn) or "")
         return Tool(
             name=fn.__name__,
-            description=inspect.getdoc(fn) or "",
-            parameters=_build_parameters_schema(fn),
+            description=description,
+            parameters=_build_parameters_schema(fn, arg_docs),
             fn=fn,
             timeout=timeout,
         )
 
     return wrap(fn) if fn is not None else wrap
+
+
+def _split_docstring(doc: str) -> tuple[str, dict[str, str]]:
+    """Split a Google-style docstring into (description, {param: description})."""
+    lines = doc.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.strip() in ("Args:", "Arguments:")),
+        None,
+    )
+    if start is None:
+        return doc, {}
+
+    body = []
+    for line in lines[start + 1 :]:
+        if line.strip() and not line[0].isspace():  # next section, e.g. Returns:
+            break
+        body.append(line)
+    indents = [len(line) - len(line.lstrip()) for line in body if line.strip()]
+    base = min(indents, default=0)
+
+    args: dict[str, str] = {}
+    current = None
+    for line in body:
+        if not line.strip():
+            continue
+        entry = re.match(r"(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)", line.strip())
+        if len(line) - len(line.lstrip()) == base and entry:
+            current = entry[1]
+            args[current] = entry[2]
+        elif current:  # continuation line
+            args[current] += " " + line.strip()
+    return "\n".join(lines[:start]).strip(), args
 
 
 # --- JSON schema from type hints ---
@@ -85,8 +123,11 @@ def _type_to_json_schema(hint: Any) -> dict:
     raise TypeError(f"Unsupported type hint: {hint}")
 
 
-def _build_parameters_schema(fn: Callable) -> dict:
+def _build_parameters_schema(
+    fn: Callable, arg_docs: dict[str, str] | None = None
+) -> dict:
     hints = get_type_hints(fn)
+    arg_docs = arg_docs or {}
     sig = inspect.signature(fn)
 
     properties: dict[str, dict] = {}
@@ -101,6 +142,8 @@ def _build_parameters_schema(fn: Callable) -> dict:
             raise TypeError(f"Parameter '{name}' has no type annotation")
 
         properties[name] = _type_to_json_schema(hint)
+        if name in arg_docs:
+            properties[name]["description"] = arg_docs[name]
 
         if param.default is inspect.Parameter.empty:
             required.append(name)

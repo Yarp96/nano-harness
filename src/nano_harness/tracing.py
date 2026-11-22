@@ -11,6 +11,9 @@ from typing import Any, Protocol, TextIO, runtime_checkable
 _current_span: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "_current_span", default=None
 )
+_current_attrs: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
+    "_current_attrs", default={}  # noqa: B039 - never mutated, only replaced
+)
 
 _tracer: _Tracer | None = None
 
@@ -146,21 +149,29 @@ def set_tracer(*tracers: _Tracer | None) -> None:
 
 
 def emit(event_type: str, **data: Any) -> None:
+    if _tracer is None:
+        return
     event = {
         "type": event_type,
         "timestamp": time.time(),
         "span_id": _current_span.get(),
+        **_current_attrs.get(),
         **data,
     }
-    if _tracer is not None:
-        _tracer.on_event(event)
+    _tracer.on_event(event)
 
 
 @asynccontextmanager
-async def span(name: str):
+async def span(name: str, **attrs: Any):
+    """Group events under a named span.
+
+    `attrs` (e.g. chat_id="…") are added to every event emitted inside the
+    span, including nested spans, so one id can filter a whole trace.
+    """
     span_id = uuid.uuid4().hex[:16]
     parent_id = _current_span.get()
     token = _current_span.set(span_id)
+    attrs_token = _current_attrs.set({**_current_attrs.get(), **attrs})
     start = time.time()
     emit("span_start", name=name, parent_span_id=parent_id)
     try:
@@ -168,4 +179,5 @@ async def span(name: str):
     finally:
         duration = time.time() - start
         emit("span_end", name=name, parent_span_id=parent_id, duration=duration)
+        _current_attrs.reset(attrs_token)
         _current_span.reset(token)

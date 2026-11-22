@@ -120,3 +120,25 @@ async def test_pretty_tracer_prints_indented_tree():
     assert lines[4].endswith("· answered")
     assert lines[5].startswith("└─ done · end_turn · 2 steps · ")
     assert len(lines) == 6
+
+
+async def test_chat_id_is_on_every_event_of_a_message():
+    tracer = ListTracer()
+    tracing.set_tracer(tracer)
+    provider = FakeProvider(
+        responses=[
+            make_response(
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})],
+                stop_reason="tool_use",
+            ),
+            make_response(text="3"),
+        ]
+    )
+    chat = Agent(model=provider, tools=[add]).chat()
+    await chat.send("1+2?")
+
+    assert len(tracer.events) > 5
+    assert all(e.get("chat_id") == chat.id for e in tracer.events)
+
+    tracing.emit("outside")  # after the chat span: no chat_id leaks
+    assert "chat_id" not in tracer.events[-1]
