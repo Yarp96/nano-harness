@@ -6,17 +6,13 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from nano_harness.engine.tool_exec import execute_tool_calls
-from nano_harness.engine.tracing import emit, span
-from nano_harness.providers import resolve
-from nano_harness.providers.base import Provider, parse_structured
-from nano_harness.types.errors import (
+from nano_harness.errors import (
     AuthError,
     InvalidRequestError,
     ProviderError,
     RateLimitError,
 )
-from nano_harness.types.events import (
+from nano_harness.events import (
     Event,
     Final,
     LLMEnd,
@@ -24,7 +20,7 @@ from nano_harness.types.events import (
     ToolCallEvent,
     ToolResultEvent,
 )
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Message,
     Request,
     Response,
@@ -33,10 +29,13 @@ from nano_harness.types.messages import (
     ToolCall,
     Usage,
 )
-from nano_harness.types.tools import Tool
+from nano_harness.providers import resolve
+from nano_harness.providers.base import Provider
+from nano_harness.tools import Tool, execute_tool_calls
+from nano_harness.tracing import emit, span
 
 if TYPE_CHECKING:
-    from nano_harness.engine.chat import Chat
+    from nano_harness.chat import Chat
 
 # Model stop reasons that end a run without a normal answer
 _NOT_OK = ("max_tokens", "refusal", "error")
@@ -79,6 +78,7 @@ async def generate(
     tools: list[Tool] | None = None,
     response_format: type | None = None,
     max_tokens: int | None = None,
+    temperature: float | None = None,
     max_retries: int = 0,
     timeout: float | None = None,
     **kwargs: Any,
@@ -91,6 +91,7 @@ async def generate(
         system=system,
         tools=list(tools or []),
         max_tokens=max_tokens,
+        temperature=temperature,
         response_format=response_format,
         extra=kwargs,
     )
@@ -110,9 +111,6 @@ async def generate(
             stop_reason=resp.stop_reason,
             usage=asdict(resp.usage),
         )
-
-    if response_format is not None and resp.parsed is None:
-        resp.parsed = parse_structured(resp.message.text, response_format)
     return resp
 
 
@@ -128,11 +126,12 @@ class Agent:
     response_format: type | None = None
     on_tool_call: Callable[[ToolCall], Any] | None = None
     max_tokens: int | None = None
+    temperature: float | None = None
     options: dict = field(default_factory=dict)  # provider kwargs, e.g. reasoning
 
     def chat(self) -> Chat:
         """Start a new conversation with this agent."""
-        from nano_harness.engine.chat import Chat
+        from nano_harness.chat import Chat
 
         return Chat(self)
 
@@ -154,6 +153,7 @@ class Agent:
                     tools=self.tools,
                     response_format=self.response_format,
                     max_tokens=self.max_tokens,
+                    temperature=self.temperature,
                     max_retries=self.max_retries,
                     **self.options,
                 )

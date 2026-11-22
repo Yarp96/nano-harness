@@ -3,13 +3,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from nano_harness.engine import tracing
-from nano_harness.engine.loop import Agent, generate
-from nano_harness.engine.tool_exec import tool
+from nano_harness import tracing
+from nano_harness.errors import ProviderError, RateLimitError
+from nano_harness.events import Final, LLMEnd, LLMStart
+from nano_harness.loop import Agent, generate
+from nano_harness.messages import Request, Response, ToolCall, Usage
 from nano_harness.providers.fake import FakeProvider, make_response
-from nano_harness.types.errors import ProviderError, RateLimitError
-from nano_harness.types.events import Final, LLMEnd, LLMStart
-from nano_harness.types.messages import Request, Response, ToolCall, Usage
+from nano_harness.tools import tool
 
 # --- helpers ---
 

@@ -8,14 +8,13 @@ import openai
 import openai.types.responses as oai
 import pytest
 
-from nano_harness.providers.openai import OpenAIProvider, build_request, parse_response
-from nano_harness.types.errors import (
+from nano_harness.errors import (
     AuthError,
     InvalidRequestError,
     ProviderError,
     RateLimitError,
 )
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Message,
     ReasoningPart,
     Request,
@@ -24,7 +23,8 @@ from nano_harness.types.messages import (
     ToolResult,
     Usage,
 )
-from nano_harness.types.tools import Tool
+from nano_harness.providers.openai import OpenAIProvider, build_request, parse_response
+from nano_harness.tools import Tool, parse_structured
 
 # ---------------------------------------------------------------------------
 # Helpers to build OpenAI SDK objects with required fields
@@ -396,7 +396,7 @@ def test_parse_response_failed_status():
     assert resp.stop_reason == "error"
 
 
-def test_parse_response_structured_output():
+def test_parse_response_structured_output_text():
     @dataclass
     class City:
         name: str
@@ -405,11 +405,10 @@ def test_parse_response_structured_output():
     raw = _make_response(
         output=[_make_output_message('{"name": "Paris", "population": 2161000}')]
     )
-    resp = parse_response(raw, response_format=City)
-    assert resp.parsed is not None
-    assert isinstance(resp.parsed, City)
-    assert resp.parsed.name == "Paris"
-    assert resp.parsed.population == 2161000
+    parsed = parse_structured(parse_response(raw).text, City)
+    assert isinstance(parsed, City)
+    assert parsed.name == "Paris"
+    assert parsed.population == 2161000
 
 
 def test_parse_response_mixed_output():

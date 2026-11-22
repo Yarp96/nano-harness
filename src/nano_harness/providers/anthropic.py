@@ -4,14 +4,7 @@ from typing import Any
 
 import anthropic
 
-from nano_harness.providers.base import (
-    BaseProvider,
-    image_source,
-    normalize_stop,
-    own_data,
-    parse_structured,
-)
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     ImagePart,
     Message,
     ReasoningPart,
@@ -23,7 +16,13 @@ from nano_harness.types.messages import (
     ToolResult,
     Usage,
 )
-from nano_harness.types.tools import dataclass_to_json_schema
+from nano_harness.providers.base import (
+    BaseProvider,
+    image_source,
+    normalize_stop,
+    own_data,
+)
+from nano_harness.tools import dataclass_to_json_schema
 
 STOP_REASONS: dict[str, StopReason] = {
     "end_turn": "end_turn",
@@ -138,9 +137,7 @@ def build_request(req: Request) -> dict:
     return kwargs
 
 
-def parse_response(
-    raw: anthropic.types.Message, response_format: type | None = None
-) -> Response:
+def parse_response(raw: anthropic.types.Message) -> Response:
     """Convert an Anthropic Message response to a nano-harness Response."""
     parts: list[TextPart | ToolCall | ReasoningPart] = []
 
@@ -189,15 +186,11 @@ def parse_response(
     )
 
     message = Message(role="assistant", parts=parts)
-    parsed = None
-    if response_format is not None:
-        parsed = parse_structured(message.text, response_format)
 
     return Response(
         message=message,
         stop_reason=normalize_stop(parts, raw.stop_reason, STOP_REASONS),
         usage=usage,
-        parsed=parsed,
         raw=raw,
     )
 
@@ -205,15 +198,11 @@ def parse_response(
 class AnthropicProvider(BaseProvider):
     name = "anthropic"
     sdk_errors = (anthropic.APIError,)
+    build_request = staticmethod(build_request)
+    parse_response = staticmethod(parse_response)
 
     def make_client(self, **kwargs: Any) -> anthropic.AsyncAnthropic:
         return anthropic.AsyncAnthropic(**kwargs)
 
-    def build_request(self, req: Request) -> dict:
-        return build_request(req)
-
     async def send(self, kwargs: dict) -> anthropic.types.Message:
         return await self._client.messages.create(**kwargs)
-
-    def parse_response(self, raw: anthropic.types.Message, req: Request) -> Response:
-        return parse_response(raw, req.response_format)

@@ -4,12 +4,14 @@ from typing import Literal
 
 import pytest
 
-from nano_harness.engine.tool_exec import execute_tool, execute_tool_calls, tool
-from nano_harness.types.messages import ToolCall
-from nano_harness.types.tools import (
+from nano_harness.messages import ToolCall
+from nano_harness.tools import (
     Tool,
     _type_to_json_schema,
     dataclass_to_json_schema,
+    execute_tool,
+    execute_tool_calls,
+    tool,
 )
 
 # --- _type_to_json_schema ---
@@ -228,18 +230,6 @@ def test_tool_decorator_with_timeout():
 
     assert isinstance(slow, Tool)
     assert slow.timeout == 5.0
-
-
-def test_tool_to_schema():
-    @tool
-    def ping(msg: str) -> str:
-        """Ping."""
-        return msg
-
-    schema = ping.to_schema()
-    assert schema["name"] == "ping"
-    assert schema["description"] == "Ping."
-    assert "properties" in schema["parameters"]
 
 
 # --- execute_tool ---

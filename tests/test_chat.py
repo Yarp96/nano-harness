@@ -2,13 +2,13 @@ import io
 
 import pytest
 
-from nano_harness.engine import tracing
-from nano_harness.engine.loop import Agent
-from nano_harness.engine.tool_exec import tool
+from nano_harness import tracing
+from nano_harness.errors import AuthError
+from nano_harness.events import Final, ToolCallEvent
+from nano_harness.loop import Agent
+from nano_harness.messages import Request, ToolCall
 from nano_harness.providers.fake import FakeProvider, make_response
-from nano_harness.types.errors import AuthError
-from nano_harness.types.events import Final, ToolCallEvent
-from nano_harness.types.messages import Request, ToolCall
+from nano_harness.tools import tool
 
 
 @tool

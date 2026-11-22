@@ -6,7 +6,7 @@ import zlib
 import pytest
 
 from nano_harness import generate
-from nano_harness.types.messages import ImagePart, Message, TextPart
+from nano_harness.messages import ImagePart, Message, TextPart
 
 pytestmark = pytest.mark.live
 

@@ -4,12 +4,12 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
-from nano_harness.engine.tracing import emit, span
-from nano_harness.types.events import Event, Final
-from nano_harness.types.messages import Message, RunResult, TextPart
+from nano_harness.events import Event, Final
+from nano_harness.messages import Message, RunResult, TextPart
+from nano_harness.tracing import emit, span
 
 if TYPE_CHECKING:
-    from nano_harness.engine.loop import Agent
+    from nano_harness.loop import Agent
 
 
 class Chat:

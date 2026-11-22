@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from nano_harness.providers.base import parse_structured
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Message,
     Request,
     Response,
@@ -11,6 +10,7 @@ from nano_harness.types.messages import (
     ToolCall,
     Usage,
 )
+from nano_harness.tools import parse_structured
 
 
 @dataclass

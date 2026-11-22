@@ -6,6 +6,20 @@ from typing import Any
 import pytest
 
 from nano_harness import providers
+from nano_harness.errors import (
+    AuthError,
+    InvalidRequestError,
+    ProviderError,
+    RateLimitError,
+)
+from nano_harness.messages import (
+    ImagePart,
+    Message,
+    Request,
+    Response,
+    TextPart,
+    ToolCall,
+)
 from nano_harness.providers.base import (
     BaseProvider,
     Provider,
@@ -14,20 +28,6 @@ from nano_harness.providers.base import (
     normalize_stop,
     parse_structured,
     status_of,
-)
-from nano_harness.types.errors import (
-    AuthError,
-    InvalidRequestError,
-    ProviderError,
-    RateLimitError,
-)
-from nano_harness.types.messages import (
-    ImagePart,
-    Message,
-    Request,
-    Response,
-    TextPart,
-    ToolCall,
 )
 
 
@@ -126,7 +126,7 @@ class DummyProvider(BaseProvider):
             raise self.next
         return self.next
 
-    def parse_response(self, raw: Any, req: Request) -> Response:
+    def parse_response(self, raw: Any) -> Response:
         return Response(message=Message(role="assistant", parts=[TextPart(raw)]))
 
 
@@ -212,7 +212,7 @@ def test_resolve_errors():
 
 
 async def test_loop_uses_default_model():
-    from nano_harness.engine.loop import generate
+    from nano_harness.loop import generate
 
     p = DummyProvider(default_model="my-model")
     p.next = "hi"

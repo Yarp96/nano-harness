@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from nano_harness import Agent, generate, tool
-from nano_harness.types.messages import ToolResult
+from nano_harness.messages import ToolResult
 from tests.live._helpers import make_weather_tool
 
 pytestmark = pytest.mark.live

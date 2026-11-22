@@ -69,12 +69,10 @@ Settled during design (2026-11-21):
 13. **Token budget** — optional `max_tokens_total` on `Agent` to cap runaway loops.
 14. **Per-tool timeout** — `@tool(timeout=N)` prevents a single tool from hanging
     the whole run.
-15. **`types/` + `engine/` split** — all dataclasses, protocols, and exceptions live
-    in `types/` (pure data, zero runtime logic). All runtime logic (loop, tool
-    execution, tracing) lives in `engine/`. This separates data definitions from
-    implementation, keeping each folder focused. Events are imported from
-    `types.events` directly (not re-exported from `types.__init__`) to avoid a
-    naming conflict between the `TokenBudgetExceeded` error and event.
+15. **Flat package** (replaced the earlier `types/` + `engine/` split, 2026-11-22).
+    One module per concern: `messages`, `errors`, `events`, `tools`, `tracing`,
+    `loop`, `chat`, plus `providers/`. The split put `Tool` and `@tool` in
+    different folders and needed 80 lines of re-exports, so it was removed.
 16. **Agent loop ≠ chat loop.** `Agent.run()` is the *inner* loop for one user
     request: model → tool calls → tool results → … until the model stops calling
     tools. The *outer* chat loop (user turn → `agent.run(history)` → print → next
@@ -172,45 +170,33 @@ nano-harness/
   pyproject.toml
   plan.md
   src/nano_harness/
-    __init__.py            # public API re-exports (Agent, generate, tool, tracing)
-    types/                 # pure data — dataclasses, protocols, exceptions
-      __init__.py          # re-exports messages + errors + tools types
-      messages.py          # Message, parts, Request, Response, Usage, RunResult
-      events.py            # LLMStart, LLMEnd, ToolCallEvent, Final, etc.
-      errors.py            # HarnessError, RateLimitError, AuthError, etc.
-      tools.py             # Tool dataclass, schema generation (functions + dataclasses)
-    engine/                # runtime logic
-      __init__.py          # re-exports generate, Agent, tool, tracing functions
-      loop.py              # generate(), Agent, retry wrapper
-      tool_exec.py         # @tool decorator, execute_tool, execute_tool_calls
-      tracing.py           # Tracer protocol, span(), Noop/Console/JSONL tracers
+    __init__.py      # public API: Agent, generate, tool, tracing
+    messages.py      # Message, parts, Request, Response, Usage, RunResult
+    errors.py        # HarnessError, RateLimitError, AuthError, ...
+    events.py        # LLMStart, LLMEnd, ToolCallEvent, ToolResultEvent, Final
+    tools.py         # Tool, @tool, JSON schema <-> dataclasses, tool execution
+    tracing.py       # span(), emit(), set_tracer(), JSONLTracer, PrettyTracer
+    loop.py          # generate(), Agent
+    chat.py          # Chat (one conversation's history)
     providers/
-      __init__.py          # registry, register(), resolve "provider:model"
-      base.py              # Provider protocol
-      fake.py              # scripted provider for tests
+      __init__.py    # registry: register(), resolve("provider:model"), aclose()
+      base.py        # Provider protocol, BaseProvider, shared helpers
+      fake.py        # scripted provider for tests
       anthropic.py
       openai.py
       google.py
   tests/
-    fixtures/              # recorded raw provider responses (JSON)
-    test_types.py
-    test_errors.py
-    test_tools.py
-    test_tracing.py
-    test_loop.py
-    test_anthropic.py
-    test_openai.py
-    test_google.py
+    test_*.py        # unit tests (no network)
+    live/            # live tests against real APIs: pytest -m live
   examples/
-    weather_agent.py
-    extract_invoice.py
+    chat.py          # terminal chat with live pretty traces
 ```
 
 ---
 
 ## Core design
 
-### Shared message format (`types/messages.py`)
+### Shared message format (`messages.py`)
 
 Plain `@dataclass`es, no Pydantic.
 
@@ -277,7 +263,7 @@ are registered at import with lazy factories, so SDKs are only imported on use.
 `resolve("p:m", **client_kwargs)` returns a fresh, uncached instance. Third
 parties call `register()` to add their own.
 
-### Tools + schema generation (`types/tools.py` + `engine/tool_exec.py`)
+### Tools + schema generation (`tools.py`)
 
 - `@tool` or `@tool(timeout=N)` builds `Tool(name, description, parameters, fn, timeout)`.
   Schema from `inspect.signature`, type hints and the docstring.
@@ -303,7 +289,7 @@ parties call `register()` to add their own.
 - The loop parses the JSON response into the dataclass → `response.parsed`.
 - If JSON parsing fails: retry once with the validation error appended.
 
-### Errors (`types/errors.py`)
+### Errors (`errors.py`)
 
 Provider exceptions are caught by adapters and re-raised as:
 
@@ -312,16 +298,14 @@ HarnessError
   RateLimitError         # 429
   AuthError              # 401/403
   InvalidRequestError    # 400 — bad schema, missing param
-  InvalidResponseError   # provider returned unparseable response (raw attached)
   ProviderError          # 500/502/503, timeouts
-  TokenBudgetExceeded    # max_tokens_total hit
 ```
 
-User code catches the same types regardless of provider.
-`InvalidResponseError` carries the raw response so you can debug what the provider
-actually sent when their API changes or returns something unexpected.
+A token-budget stop is `RunResult.stop_reason == "token_budget"`, not an exception.
 
-### Agent loop (`engine/loop.py`)
+User code catches the same types regardless of provider.
+
+### Agent loop (`loop.py`)
 
 ```python
 # One-shot
@@ -376,7 +360,7 @@ This means a future trace judge can flag problems by reading JSONL alone:
 - retries that escalated to failure
 - structured output that needed validation retries
 
-### Tracing (`engine/tracing.py`)
+### Tracing (`tracing.py`)
 
 - `Tracer` protocol: `on_event(event: dict) -> None`.
 - Events come from the same stream as `iter()`: `llm_start`, `llm_end` (usage,

@@ -20,16 +20,6 @@ class _Tracer(Protocol):
     def on_event(self, event: dict[str, Any]) -> None: ...
 
 
-class NoopTracer:
-    def on_event(self, event: dict[str, Any]) -> None:
-        pass
-
-
-class ConsoleTracer:
-    def on_event(self, event: dict[str, Any]) -> None:
-        print(json.dumps(event, default=str))
-
-
 class JSONLTracer:
     def __init__(self, path: str):
         self._file = open(path, "a")  # noqa: SIM115
@@ -155,13 +145,6 @@ def set_tracer(*tracers: _Tracer | None) -> None:
     _tracer = active[0] if len(active) == 1 else (_Tee(active) if active else None)
 
 
-def get_tracer() -> _Tracer:
-    global _tracer
-    if _tracer is None:
-        _tracer = NoopTracer()
-    return _tracer
-
-
 def emit(event_type: str, **data: Any) -> None:
     event = {
         "type": event_type,
@@ -169,7 +152,8 @@ def emit(event_type: str, **data: Any) -> None:
         "span_id": _current_span.get(),
         **data,
     }
-    get_tracer().on_event(event)
+    if _tracer is not None:
+        _tracer.on_event(event)
 
 
 @asynccontextmanager

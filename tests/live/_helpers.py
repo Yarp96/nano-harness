@@ -10,8 +10,8 @@ import os
 from typing import Literal
 
 from nano_harness import generate, tool
-from nano_harness.engine.tool_exec import execute_tool_calls
-from nano_harness.types.messages import Message, Response, TextPart, ToolCall
+from nano_harness.messages import Message, Response, TextPart, ToolCall
+from nano_harness.tools import execute_tool_calls
 
 PROVIDERS = ["anthropic", "openai", "google"]
 

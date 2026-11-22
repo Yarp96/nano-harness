@@ -8,7 +8,6 @@ from nano_harness.providers.base import (
     BaseProvider,
     Provider,
     error_from_status,
-    parse_structured,
     status_of,
 )
 
@@ -18,7 +17,6 @@ __all__ = [
     "aclose",
     "clear",
     "error_from_status",
-    "parse_structured",
     "register",
     "resolve",
     "status_of",

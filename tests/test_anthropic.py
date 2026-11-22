@@ -6,19 +6,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anthropic.types
 import pytest
 
-from nano_harness.engine.tool_exec import tool
-from nano_harness.providers.anthropic import (
-    AnthropicProvider,
-    build_request,
-    parse_response,
-)
-from nano_harness.types.errors import (
+from nano_harness.errors import (
     AuthError,
     InvalidRequestError,
     ProviderError,
     RateLimitError,
 )
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Message,
     ReasoningPart,
     Request,
@@ -27,7 +21,12 @@ from nano_harness.types.messages import (
     ToolResult,
     Usage,
 )
-from nano_harness.types.tools import dataclass_to_json_schema
+from nano_harness.providers.anthropic import (
+    AnthropicProvider,
+    build_request,
+    parse_response,
+)
+from nano_harness.tools import dataclass_to_json_schema, parse_structured, tool
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -399,7 +398,7 @@ def test_parse_response_usage_no_cache():
     assert resp.usage.cache_write_tokens == 0
 
 
-def test_parse_response_structured_output():
+def test_parse_response_structured_output_text():
     raw = _make_anthropic_message(
         content=[
             anthropic.types.TextBlock(
@@ -407,11 +406,10 @@ def test_parse_response_structured_output():
             )
         ],
     )
-    resp = parse_response(raw, response_format=Invoice)
-    assert resp.parsed is not None
-    assert isinstance(resp.parsed, Invoice)
-    assert resp.parsed.vendor == "Acme"
-    assert resp.parsed.amount == 99.5
+    parsed = parse_structured(parse_response(raw).text, Invoice)
+    assert isinstance(parsed, Invoice)
+    assert parsed.vendor == "Acme"
+    assert parsed.amount == 99.5
 
 
 def test_parse_response_raw_preserved():

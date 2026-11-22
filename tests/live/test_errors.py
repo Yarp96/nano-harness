@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
+from nano_harness.errors import AuthError, InvalidRequestError
+from nano_harness.messages import Request
 from nano_harness.providers import resolve
-from nano_harness.types.errors import AuthError, InvalidRequestError
-from nano_harness.types.messages import Request
 from tests.live._helpers import MODELS, user
 
 pytestmark = pytest.mark.live

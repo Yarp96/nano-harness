@@ -6,15 +6,8 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
-from nano_harness.providers.base import (
-    BaseProvider,
-    image_source,
-    normalize_stop,
-    own_data,
-    parse_structured,
-)
-from nano_harness.types.errors import AuthError, HarnessError
-from nano_harness.types.messages import (
+from nano_harness.errors import AuthError, HarnessError
+from nano_harness.messages import (
     ImagePart,
     Message,
     ReasoningPart,
@@ -26,7 +19,13 @@ from nano_harness.types.messages import (
     ToolResult,
     Usage,
 )
-from nano_harness.types.tools import dataclass_to_json_schema
+from nano_harness.providers.base import (
+    BaseProvider,
+    image_source,
+    normalize_stop,
+    own_data,
+)
+from nano_harness.tools import dataclass_to_json_schema
 
 STOP_REASONS: dict[str, StopReason] = {
     "STOP": "end_turn",
@@ -141,10 +140,7 @@ def build_request(req: Request) -> dict:
     return kwargs
 
 
-def parse_response(
-    raw: genai_types.GenerateContentResponse,
-    response_format: type | None = None,
-) -> Response:
+def parse_response(raw: genai_types.GenerateContentResponse) -> Response:
     """Convert a google-genai GenerateContentResponse to a nano-harness Response."""
     parts: list[TextPart | ToolCall | ReasoningPart] = []
 
@@ -192,15 +188,11 @@ def parse_response(
 
     # Structured output parsing
     message = Message(role="assistant", parts=parts)
-    parsed = None
-    if response_format is not None:
-        parsed = parse_structured(message.text, response_format)
 
     return Response(
         message=message,
         stop_reason=stop_reason,
         usage=usage,
-        parsed=parsed,
         raw=raw,
     )
 
@@ -208,6 +200,8 @@ def parse_response(
 class GoogleProvider(BaseProvider):
     name = "google"
     sdk_errors = (genai_errors.APIError,)
+    build_request = staticmethod(build_request)
+    parse_response = staticmethod(parse_response)
 
     def make_client(self, **kwargs: Any) -> genai.Client:
         return genai.Client(**kwargs)
@@ -221,13 +215,5 @@ class GoogleProvider(BaseProvider):
             return AuthError(str(exc))
         return super().map_error(exc)
 
-    def build_request(self, req: Request) -> dict:
-        return build_request(req)
-
     async def send(self, kwargs: dict) -> genai_types.GenerateContentResponse:
         return await self._client.aio.models.generate_content(**kwargs)
-
-    def parse_response(
-        self, raw: genai_types.GenerateContentResponse, req: Request
-    ) -> Response:
-        return parse_response(raw, req.response_format)

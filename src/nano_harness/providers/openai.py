@@ -5,14 +5,7 @@ from typing import Any
 
 import openai
 
-from nano_harness.providers.base import (
-    BaseProvider,
-    image_source,
-    normalize_stop,
-    own_data,
-    parse_structured,
-)
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     ImagePart,
     Message,
     ReasoningPart,
@@ -24,7 +17,13 @@ from nano_harness.types.messages import (
     ToolResult,
     Usage,
 )
-from nano_harness.types.tools import dataclass_to_json_schema
+from nano_harness.providers.base import (
+    BaseProvider,
+    image_source,
+    normalize_stop,
+    own_data,
+)
+from nano_harness.tools import dataclass_to_json_schema
 
 # Keys are `status`, or `incomplete_details.reason` when status is "incomplete"
 STOP_REASONS: dict[str, StopReason] = {
@@ -134,9 +133,7 @@ def build_request(req: Request) -> dict:
     return kwargs
 
 
-def parse_response(
-    raw: openai.types.responses.Response, response_format: type | None = None
-) -> Response:
+def parse_response(raw: openai.types.responses.Response) -> Response:
     parts = []
 
     for item in raw.output:
@@ -189,15 +186,11 @@ def parse_response(
         )
 
     message = Message(role="assistant", parts=parts)
-    parsed = None
-    if response_format is not None:
-        parsed = parse_structured(message.text, response_format)
 
     return Response(
         message=message,
         stop_reason=stop_reason,
         usage=usage,
-        parsed=parsed,
         raw=raw,
     )
 
@@ -205,17 +198,11 @@ def parse_response(
 class OpenAIProvider(BaseProvider):
     name = "openai"
     sdk_errors = (openai.APIError,)
+    build_request = staticmethod(build_request)
+    parse_response = staticmethod(parse_response)
 
     def make_client(self, **kwargs: Any) -> openai.AsyncOpenAI:
         return openai.AsyncOpenAI(**kwargs)
 
-    def build_request(self, req: Request) -> dict:
-        return build_request(req)
-
     async def send(self, kwargs: dict) -> openai.types.responses.Response:
         return await self._client.responses.create(**kwargs)
-
-    def parse_response(
-        self, raw: openai.types.responses.Response, req: Request
-    ) -> Response:
-        return parse_response(raw, req.response_format)

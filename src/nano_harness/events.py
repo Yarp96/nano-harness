@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Response,
     RunResult,
     ToolCall,

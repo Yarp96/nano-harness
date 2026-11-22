@@ -1,4 +1,4 @@
-from nano_harness.types.messages import (
+from nano_harness.messages import (
     Message,
     Response,
     RunResult,

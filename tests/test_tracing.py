@@ -3,13 +3,10 @@ import json
 import tempfile
 from pathlib import Path
 
-from nano_harness.engine import tracing
-from nano_harness.engine.tracing import (
-    ConsoleTracer,
+from nano_harness import tracing
+from nano_harness.tracing import (
     JSONLTracer,
-    NoopTracer,
     emit,
-    get_tracer,
     set_tracer,
     span,
 )
@@ -27,20 +24,20 @@ def setup_function():
     set_tracer(None)
 
 
-# --- set/get tracer ---
+# --- set tracer ---
 
 
-def test_default_tracer_is_noop():
+def test_no_tracer_emit_is_noop():
     set_tracer(None)
-    # Force re-creation
-    tracing._tracer = None
-    assert isinstance(get_tracer(), NoopTracer)
+    assert tracing._tracer is None
+    emit("whatever", x=1)  # must not raise
 
 
 def test_set_tracer():
     t = CollectorTracer()
     set_tracer(t)
-    assert get_tracer() is t
+    emit("ping")
+    assert [e["type"] for e in t.events] == ["ping"]
 
 
 # --- emit ---
@@ -169,22 +166,3 @@ async def test_jsonl_tracer_valid_json():
             assert "type" in parsed
             assert "timestamp" in parsed
 
-
-# --- ConsoleTracer ---
-
-
-def test_console_tracer(capsys):
-    set_tracer(ConsoleTracer())
-    emit("ping", value=1)
-    out = capsys.readouterr().out.strip()
-    parsed = json.loads(out)
-    assert parsed["type"] == "ping"
-    assert parsed["value"] == 1
-
-
-# --- NoopTracer ---
-
-
-def test_noop_tracer_no_error():
-    set_tracer(NoopTracer())
-    emit("whatever", x=1)
