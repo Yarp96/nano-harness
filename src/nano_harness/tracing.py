@@ -1,3 +1,5 @@
+"""Tracing: `span()` groups work, `emit()` records events, tracers receive them."""
+
 from __future__ import annotations
 
 import contextvars
@@ -8,6 +10,8 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Protocol, TextIO, runtime_checkable
 
+# Global tracer and the current span (per async task, via contextvars)
+_tracer: _Tracer | None = None
 _current_span: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "_current_span", default=None
 )
@@ -15,12 +19,59 @@ _current_attrs: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
     "_current_attrs", default={}  # noqa: B039 - never mutated, only replaced
 )
 
-_tracer: _Tracer | None = None
+
+# Plain-words labels for a model call's stop reason
+_STOP = {
+    "tool_use": "calls tools",
+    "end_turn": "answered",
+    "max_tokens": "cut off (max tokens)",
+    "refusal": "refused",
+}
 
 
-@runtime_checkable
-class _Tracer(Protocol):
-    def on_event(self, event: dict[str, Any]) -> None: ...
+def set_tracer(*tracers: _Tracer | None) -> None:
+    """Set the global tracer. Pass several to send events to all of them."""
+    global _tracer
+    active = [t for t in tracers if t is not None]
+    _tracer = active[0] if len(active) == 1 else (_Tee(active) if active else None)
+
+
+def emit(event_type: str, **data: Any) -> None:
+    if _tracer is None:
+        return
+    event = {
+        "type": event_type,
+        "timestamp": time.time(),
+        "span_id": _current_span.get(),
+        **_current_attrs.get(),
+        **data,
+    }
+    _tracer.on_event(event)
+
+
+@asynccontextmanager
+async def span(name: str, **attrs: Any):
+    """Group events under a named span.
+
+    `attrs` (e.g. chat_id="…") are added to every event emitted inside the
+    span, including nested spans, so one id can filter a whole trace.
+    """
+    span_id = uuid.uuid4().hex[:16]
+    parent_id = _current_span.get()
+    token = _current_span.set(span_id)
+    attrs_token = _current_attrs.set({**_current_attrs.get(), **attrs})
+    start = time.time()
+    emit("span_start", name=name, parent_span_id=parent_id)
+    try:
+        yield span_id
+    finally:
+        duration = time.time() - start
+        emit("span_end", name=name, parent_span_id=parent_id, duration=duration)
+        _current_attrs.reset(attrs_token)
+        _current_span.reset(token)
+
+
+# --- Tracers ---
 
 
 class JSONLTracer:
@@ -73,22 +124,16 @@ class PrettyTracer:
             line = f"\033[{code}m{line}\033[0m"
         print(line, file=self._file, flush=True)
 
-    def _run_of(self, sid: str | None) -> str | None:
-        """The enclosing agent_run span, if any."""
-        while sid is not None:
-            if self._names.get(sid) == "agent_run":
-                return sid
-            sid = self._parents.get(sid)
-        return None
-
     def _line(self, e: dict[str, Any], run: str | None) -> str | None:
         kind = e["type"]
         bar = "│    " if run else ""
         if kind == "chat_message":
             return f'chat {e["chat_id"]} · "{_short(e["text"])}"'
         if kind == "llm_end":
+            u = e["usage"]
             info = (
-                f"{e['model']} · {e['latency']:.1f}s · {_tokens(e['usage'])}"
+                f"{e['model']} · {e['latency']:.1f}s"
+                f" · {u['input_tokens']}→{u['output_tokens']} tok"
                 f" · {_STOP.get(e['stop_reason'], e['stop_reason'])}"
             )
             if run is None:
@@ -104,35 +149,36 @@ class PrettyTracer:
         if kind == "retry":
             return f"{bar}↻ retry {e['attempt']} in {e['delay']}s: {_short(e['error'])}"
         if kind == "run_end":
+            u = e["usage"]
             return (
                 f"└─ done · {e['stop_reason']} · {e['turns']} steps"
-                f" · {_tokens(e['usage'])}"
+                f" · {u['input_tokens']}→{u['output_tokens']} tok"
             )
         if kind == "llm_start":
             return None
         rest = {k: v for k, v in e.items() if k not in ("type", "timestamp", "span_id")}
         return f"{bar}{kind} {_short(rest)}"
 
-
-# Plain-words labels for a model call's stop reason
-_STOP = {
-    "tool_use": "calls tools",
-    "end_turn": "answered",
-    "max_tokens": "cut off (max tokens)",
-    "refusal": "refused",
-}
-
-
-def _tokens(usage: dict[str, Any]) -> str:
-    return f"{usage['input_tokens']}→{usage['output_tokens']} tok"
+    def _run_of(self, sid: str | None) -> str | None:
+        """The enclosing agent_run span, if any."""
+        while sid is not None:
+            if self._names.get(sid) == "agent_run":
+                return sid
+            sid = self._parents.get(sid)
+        return None
 
 
-def _short(value: Any, limit: int = 80) -> str:
-    text = str(value).replace("\n", " ")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+# --- Helpers ---
+
+
+@runtime_checkable
+class _Tracer(Protocol):
+    def on_event(self, event: dict[str, Any]) -> None: ...
 
 
 class _Tee:
+    """Sends each event to several tracers (see `set_tracer`)."""
+
     def __init__(self, tracers: list[_Tracer]):
         self.tracers = tracers
 
@@ -141,43 +187,6 @@ class _Tee:
             t.on_event(event)
 
 
-def set_tracer(*tracers: _Tracer | None) -> None:
-    """Set the global tracer. Pass several to send events to all of them."""
-    global _tracer
-    active = [t for t in tracers if t is not None]
-    _tracer = active[0] if len(active) == 1 else (_Tee(active) if active else None)
-
-
-def emit(event_type: str, **data: Any) -> None:
-    if _tracer is None:
-        return
-    event = {
-        "type": event_type,
-        "timestamp": time.time(),
-        "span_id": _current_span.get(),
-        **_current_attrs.get(),
-        **data,
-    }
-    _tracer.on_event(event)
-
-
-@asynccontextmanager
-async def span(name: str, **attrs: Any):
-    """Group events under a named span.
-
-    `attrs` (e.g. chat_id="…") are added to every event emitted inside the
-    span, including nested spans, so one id can filter a whole trace.
-    """
-    span_id = uuid.uuid4().hex[:16]
-    parent_id = _current_span.get()
-    token = _current_span.set(span_id)
-    attrs_token = _current_attrs.set({**_current_attrs.get(), **attrs})
-    start = time.time()
-    emit("span_start", name=name, parent_span_id=parent_id)
-    try:
-        yield span_id
-    finally:
-        duration = time.time() - start
-        emit("span_end", name=name, parent_span_id=parent_id, duration=duration)
-        _current_attrs.reset(attrs_token)
-        _current_span.reset(token)
+def _short(value: Any, limit: int = 80) -> str:
+    text = str(value).replace("\n", " ")
+    return text if len(text) <= limit else text[: limit - 1] + "…"

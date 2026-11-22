@@ -1,8 +1,25 @@
+"""The shared message format used for every provider, and its JSON form."""
+
 from __future__ import annotations
 
 import base64
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
+
+
+@dataclass
+class Message:
+    role: Literal["user", "assistant"]
+    parts: list[Part] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return "".join(p.text for p in self.parts if isinstance(p, TextPart))
+
+
+# --- Message parts ---
+# `provider_data` holds provider-specific data (e.g. reasoning signatures) that
+# must be sent back unchanged to the provider that produced it.
 
 
 @dataclass
@@ -44,17 +61,20 @@ class ReasoningPart:
 
 Part = TextPart | ImagePart | ToolCall | ToolResult | ReasoningPart
 
-StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "error", "other"]
+
+# --- Requests and results ---
 
 
 @dataclass
-class Message:
-    role: Literal["user", "assistant"]
-    parts: list[Part] = field(default_factory=list)
-
-    @property
-    def text(self) -> str:
-        return "".join(p.text for p in self.parts if isinstance(p, TextPart))
+class Request:
+    model: str
+    messages: list[Message] = field(default_factory=list)
+    system: str | None = None
+    tools: list = field(default_factory=list)
+    max_tokens: int | None = None
+    temperature: float | None = None
+    response_format: type | None = None
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -76,16 +96,7 @@ class Usage:
         )
 
 
-@dataclass
-class Request:
-    model: str
-    messages: list[Message] = field(default_factory=list)
-    system: str | None = None
-    tools: list = field(default_factory=list)
-    max_tokens: int | None = None
-    temperature: float | None = None
-    response_format: type | None = None
-    extra: dict = field(default_factory=dict)
+StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "error", "other"]
 
 
 @dataclass
@@ -101,8 +112,26 @@ class Response:
         return self.message.text
 
 
+@dataclass
+class RunResult:
+    message: Message
+    history: list[Message] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    parsed: Any = None
+    stop_reason: Literal[
+        "end_turn", "max_turns", "token_budget", "max_tokens", "refusal", "error"
+    ] = "end_turn"
+    turns_used: int = 0
+
+    @property
+    def text(self) -> str:
+        return self.message.text
+
+
 # --- JSON-safe (de)serialization of conversation history ---
 
+
+# JSON "type" name <-> part class
 _PART_TYPES: dict[str, type] = {
     "text": TextPart,
     "image": ImagePart,
@@ -145,6 +174,9 @@ def load_messages(data: list[dict]) -> list[Message]:
     ]
 
 
+# --- Helpers ---
+
+
 def _encode(value: Any) -> Any:
     if isinstance(value, bytes):
         return {"$bytes": base64.b64encode(value).decode("ascii")}
@@ -163,19 +195,3 @@ def _decode(value: Any) -> Any:
     if isinstance(value, list):
         return [_decode(v) for v in value]
     return value
-
-
-@dataclass
-class RunResult:
-    message: Message
-    history: list[Message] = field(default_factory=list)
-    usage: Usage = field(default_factory=Usage)
-    parsed: Any = None
-    stop_reason: Literal[
-        "end_turn", "max_turns", "token_budget", "max_tokens", "refusal", "error"
-    ] = "end_turn"
-    turns_used: int = 0
-
-    @property
-    def text(self) -> str:
-        return self.message.text

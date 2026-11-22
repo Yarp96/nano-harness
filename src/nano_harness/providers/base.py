@@ -28,57 +28,6 @@ class Provider(Protocol):
     async def complete(self, req: Request) -> Response: ...
 
 
-def status_of(exc: Exception) -> int | None:
-    """Best-effort HTTP status from an SDK exception."""
-    for attr in ("status_code", "code"):
-        value = getattr(exc, attr, None)
-        if isinstance(value, int):
-            return value
-    return None
-
-
-def error_from_status(status: int | None, message: str) -> HarnessError:
-    """Map an HTTP status to the shared error hierarchy."""
-    if status == 429:
-        return RateLimitError(message)
-    if status in (401, 403):
-        return AuthError(message)
-    if status in (400, 404):
-        return InvalidRequestError(message)
-    return ProviderError(message)
-
-
-def normalize_stop(
-    parts: list, raw: str | None, table: dict[str, StopReason]
-) -> StopReason | None:
-    """Map a provider's raw stop reason to the shared `StopReason` set.
-
-    Any reply containing a tool call is "tool_use", whatever the provider says.
-    """
-    if any(isinstance(p, ToolCall) for p in parts):
-        return "tool_use"
-    if raw is None:
-        return None
-    return table.get(raw, "other")
-
-
-def image_source(part: ImagePart) -> tuple[str, str]:
-    """Return ("url", url) or ("base64", b64-encoded data) for an ImagePart."""
-    if part.url is not None:
-        return "url", part.url
-    if part.data is None:
-        raise ValueError("ImagePart needs either `data` or `url`")
-    return "base64", base64.b64encode(part.data).decode("ascii")
-
-
-def own_data(part: Any, provider: str) -> dict | None:
-    """Return `part.provider_data` only if `provider` produced it, else None."""
-    pd = part.provider_data
-    if pd and pd.get("provider") == provider:
-        return pd
-    return None
-
-
 class BaseProvider(ABC):
     """Optional base for adapters. Implement the abstract methods; `complete()`
     handles error normalization and structured-output parsing.
@@ -129,3 +78,57 @@ class BaseProvider(ABC):
         if req.response_format is not None and resp.parsed is None:
             resp.parsed = parse_structured(resp.text, req.response_format)
         return resp
+
+
+# --- Shared helpers for adapters ---
+
+
+def status_of(exc: Exception) -> int | None:
+    """Best-effort HTTP status from an SDK exception."""
+    for attr in ("status_code", "code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    return None
+
+
+def error_from_status(status: int | None, message: str) -> HarnessError:
+    """Map an HTTP status to the shared error hierarchy."""
+    if status == 429:
+        return RateLimitError(message)
+    if status in (401, 403):
+        return AuthError(message)
+    if status in (400, 404):
+        return InvalidRequestError(message)
+    return ProviderError(message)
+
+
+def normalize_stop(
+    parts: list, raw: str | None, table: dict[str, StopReason]
+) -> StopReason | None:
+    """Map a provider's raw stop reason to the shared `StopReason` set.
+
+    Any reply containing a tool call is "tool_use", whatever the provider says.
+    """
+    if any(isinstance(p, ToolCall) for p in parts):
+        return "tool_use"
+    if raw is None:
+        return None
+    return table.get(raw, "other")
+
+
+def image_source(part: ImagePart) -> tuple[str, str]:
+    """Return ("url", url) or ("base64", b64-encoded data) for an ImagePart."""
+    if part.url is not None:
+        return "url", part.url
+    if part.data is None:
+        raise ValueError("ImagePart needs either `data` or `url`")
+    return "base64", base64.b64encode(part.data).decode("ascii")
+
+
+def own_data(part: Any, provider: str) -> dict | None:
+    """Return `part.provider_data` only if `provider` produced it, else None."""
+    pd = part.provider_data
+    if pd and pd.get("provider") == provider:
+        return pd
+    return None

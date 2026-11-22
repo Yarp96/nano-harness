@@ -33,47 +33,6 @@ STOP_REASONS: dict[str, StopReason] = {
 }
 
 
-def _convert_part(
-    part: TextPart | ImagePart | ToolCall | ToolResult | ReasoningPart,
-) -> dict:
-    if isinstance(part, TextPart):
-        return {"type": "text", "text": part.text}
-    if isinstance(part, ImagePart):
-        kind, value = image_source(part)
-        source = (
-            {"type": "url", "url": value}
-            if kind == "url"
-            else {"type": "base64", "media_type": part.mime_type, "data": value}
-        )
-        return {"type": "image", "source": source}
-    if isinstance(part, ToolCall):
-        return {
-            "type": "tool_use",
-            "id": part.id,
-            "name": part.name,
-            "input": part.arguments,
-        }
-    if isinstance(part, ToolResult):
-        block: dict[str, Any] = {
-            "type": "tool_result",
-            "tool_use_id": part.call_id,
-            "content": part.content,
-        }
-        if part.is_error:
-            block["is_error"] = True
-        return block
-    if isinstance(part, ReasoningPart):
-        pd = part.provider_data or {}
-        if pd.get("type") == "redacted_thinking":
-            return {"type": "redacted_thinking", "data": pd["data"]}
-        return {
-            "type": "thinking",
-            "thinking": part.text or "",
-            "signature": pd.get("signature", ""),
-        }
-    raise ValueError(f"Unsupported part type: {type(part)}")
-
-
 def build_request(req: Request) -> dict:
     """Convert a nano-harness Request to Anthropic API kwargs."""
     messages: list[dict] = []
@@ -206,3 +165,47 @@ class AnthropicProvider(BaseProvider):
 
     async def send(self, kwargs: dict) -> anthropic.types.Message:
         return await self._client.messages.create(**kwargs)
+
+
+# --- Helpers ---
+
+
+def _convert_part(
+    part: TextPart | ImagePart | ToolCall | ToolResult | ReasoningPart,
+) -> dict:
+    if isinstance(part, TextPart):
+        return {"type": "text", "text": part.text}
+    if isinstance(part, ImagePart):
+        kind, value = image_source(part)
+        source = (
+            {"type": "url", "url": value}
+            if kind == "url"
+            else {"type": "base64", "media_type": part.mime_type, "data": value}
+        )
+        return {"type": "image", "source": source}
+    if isinstance(part, ToolCall):
+        return {
+            "type": "tool_use",
+            "id": part.id,
+            "name": part.name,
+            "input": part.arguments,
+        }
+    if isinstance(part, ToolResult):
+        block: dict[str, Any] = {
+            "type": "tool_result",
+            "tool_use_id": part.call_id,
+            "content": part.content,
+        }
+        if part.is_error:
+            block["is_error"] = True
+        return block
+    if isinstance(part, ReasoningPart):
+        pd = part.provider_data or {}
+        if pd.get("type") == "redacted_thinking":
+            return {"type": "redacted_thinking", "data": pd["data"]}
+        return {
+            "type": "thinking",
+            "thinking": part.text or "",
+            "signature": pd.get("signature", ""),
+        }
+    raise ValueError(f"Unsupported part type: {type(part)}")

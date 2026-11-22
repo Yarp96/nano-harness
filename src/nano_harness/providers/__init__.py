@@ -31,22 +31,6 @@ def register(prefix: str, factory: Callable[..., Provider]) -> None:
     _registry[prefix] = factory
 
 
-def _lazy(module: str, cls: str) -> Callable[..., Provider]:
-    """Factory that imports the adapter (and its SDK) only when first used."""
-
-    def factory(**kwargs: Any) -> Provider:
-        mod = importlib.import_module(f"nano_harness.providers.{module}")
-        return getattr(mod, cls)(**kwargs)
-
-    return factory
-
-
-def _register_builtins() -> None:
-    register("anthropic", _lazy("anthropic", "AnthropicProvider"))
-    register("openai", _lazy("openai", "OpenAIProvider"))
-    register("google", _lazy("google", "GoogleProvider"))
-
-
 def resolve(model_string: str, **kwargs: Any) -> tuple[Provider, str]:
     """Resolve 'provider:model' into (Provider instance, model name).
 
@@ -86,6 +70,25 @@ def clear() -> None:
     _registry.clear()
     _instances.clear()
     _register_builtins()
+
+
+# --- Helpers ---
+
+
+def _lazy(module: str, cls: str) -> Callable[..., Provider]:
+    """Factory that imports the adapter (and its SDK) only when first used."""
+
+    def factory(**kwargs: Any) -> Provider:
+        mod = importlib.import_module(f"nano_harness.providers.{module}")
+        return getattr(mod, cls)(**kwargs)
+
+    return factory
+
+
+def _register_builtins() -> None:
+    register("anthropic", _lazy("anthropic", "AnthropicProvider"))
+    register("openai", _lazy("openai", "OpenAIProvider"))
+    register("google", _lazy("google", "GoogleProvider"))
 
 
 _register_builtins()

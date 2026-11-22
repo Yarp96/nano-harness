@@ -498,3 +498,20 @@ def test_provider_protocol():
     provider = OpenAIProvider(api_key="test")
     assert isinstance(provider, Provider)
     assert provider.name == "openai"
+
+
+def test_build_request_tool_error_is_marked_in_output():
+    req = Request(
+        model="gpt-4o",
+        messages=[
+            Message(
+                role="user",
+                parts=[
+                    ToolResult(call_id="c1", name="f", content="ok"),
+                    ToolResult(call_id="c2", name="f", content="boom", is_error=True),
+                ],
+            )
+        ],
+    )
+    outputs = [i["output"] for i in build_request(req)["input"]]
+    assert outputs == ["ok", "Error: boom"]

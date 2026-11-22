@@ -20,6 +20,7 @@ from nano_harness import Agent, providers, tool, tracing
 
 MODEL = "openai:gpt-6-luna"
 
+
 # ANSI styles, only when printing to a real terminal
 COLOR = sys.stdout.isatty()
 if COLOR and os.name == "nt":
@@ -27,19 +28,6 @@ if COLOR and os.name == "nt":
 BOLD, DIM, CYAN, GREEN, RESET = (
     ("\033[1m", "\033[2m", "\033[36m", "\033[32m", "\033[0m") if COLOR else ("",) * 5
 )
-
-
-def render(text: str) -> str:
-    """Light markdown for the terminal: **bold**, # headings, bullets; indented."""
-    lines = []
-    for line in text.strip().splitlines():
-        stripped = line.lstrip()
-        if stripped.startswith(("- ", "* ")):
-            line = " " * (len(line) - len(stripped)) + "• " + stripped[2:]
-        elif stripped.startswith("#"):
-            line = BOLD + stripped.lstrip("# ") + RESET
-        lines.append(re.sub(r"\*\*(.+?)\*\*", rf"{BOLD}\1{RESET}", line))
-    return "\n".join("  " + line for line in lines)
 
 
 @tool
@@ -79,6 +67,21 @@ async def main() -> None:
     finally:
         jsonl.close()
         await providers.aclose()
+
+
+# --- Terminal display helpers ---
+
+def render(text: str) -> str:
+    """Light markdown for the terminal: **bold**, # headings, bullets; indented."""
+    lines = []
+    for line in text.strip().splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith(("- ", "* ")):
+            line = " " * (len(line) - len(stripped)) + "• " + stripped[2:]
+        elif stripped.startswith("#"):
+            line = BOLD + stripped.lstrip("# ") + RESET
+        lines.append(re.sub(r"\*\*(.+?)\*\*", rf"{BOLD}\1{RESET}", line))
+    return "\n".join("  " + line for line in lines)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from google import genai
@@ -37,53 +38,6 @@ STOP_REASONS: dict[str, StopReason] = {
     "SPII": "refusal",
     "MALFORMED_FUNCTION_CALL": "error",
 }
-
-
-def _with_signature(d: dict, part: TextPart | ToolCall) -> dict:
-    sig = (own_data(part, "google") or {}).get("thought_signature")
-    if sig:
-        d["thought_signature"] = sig
-    return d
-
-
-def _convert_part(
-    part: TextPart | ImagePart | ToolCall | ToolResult | ReasoningPart,
-) -> dict:
-    if isinstance(part, TextPart):
-        return _with_signature({"text": part.text}, part)
-    if isinstance(part, ImagePart):
-        kind, value = image_source(part)
-        if kind == "url":
-            return {"file_data": {"file_uri": value, "mime_type": part.mime_type}}
-        return {"inline_data": {"mime_type": part.mime_type, "data": part.data}}
-    if isinstance(part, ToolCall):
-        return _with_signature(
-            {
-                "function_call": {
-                    "id": part.id,
-                    "name": part.name,
-                    "args": part.arguments,
-                }
-            },
-            part,
-        )
-    if isinstance(part, ToolResult):
-        return {
-            "function_response": {
-                "id": part.call_id,
-                "name": part.name,
-                "response": {"result": part.content},
-            }
-        }
-    if isinstance(part, ReasoningPart):
-        d: dict[str, Any] = {"thought": True}
-        if part.text is not None:
-            d["text"] = part.text
-        pd = part.provider_data or {}
-        if pd.get("thought_signature"):
-            d["thought_signature"] = pd["thought_signature"]
-        return d
-    raise ValueError(f"Unsupported part type: {type(part)}")
 
 
 def build_request(req: Request) -> dict:
@@ -217,3 +171,62 @@ class GoogleProvider(BaseProvider):
 
     async def send(self, kwargs: dict) -> genai_types.GenerateContentResponse:
         return await self._client.aio.models.generate_content(**kwargs)
+
+
+# --- Helpers ---
+
+
+def _convert_part(
+    part: TextPart | ImagePart | ToolCall | ToolResult | ReasoningPart,
+) -> dict:
+    if isinstance(part, TextPart):
+        return _with_signature({"text": part.text}, part)
+    if isinstance(part, ImagePart):
+        kind, value = image_source(part)
+        if kind == "url":
+            return {"file_data": {"file_uri": value, "mime_type": part.mime_type}}
+        return {"inline_data": {"mime_type": part.mime_type, "data": part.data}}
+    if isinstance(part, ToolCall):
+        return _with_signature(
+            {
+                "function_call": {
+                    "id": part.id,
+                    "name": part.name,
+                    "args": part.arguments,
+                }
+            },
+            part,
+        )
+    if isinstance(part, ToolResult):
+        # Gemini takes an object: JSON objects go as-is, errors under "error"
+        if part.is_error:
+            response = {"error": part.content}
+        else:
+            try:
+                value = json.loads(part.content)
+            except ValueError:
+                value = part.content
+            response = value if isinstance(value, dict) else {"result": value}
+        return {
+            "function_response": {
+                "id": part.call_id,
+                "name": part.name,
+                "response": response,
+            }
+        }
+    if isinstance(part, ReasoningPart):
+        d: dict[str, Any] = {"thought": True}
+        if part.text is not None:
+            d["text"] = part.text
+        pd = part.provider_data or {}
+        if pd.get("thought_signature"):
+            d["thought_signature"] = pd["thought_signature"]
+        return d
+    raise ValueError(f"Unsupported part type: {type(part)}")
+
+
+def _with_signature(d: dict, part: TextPart | ToolCall) -> dict:
+    sig = (own_data(part, "google") or {}).get("thought_signature")
+    if sig:
+        d["thought_signature"] = sig
+    return d

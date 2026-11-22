@@ -1,3 +1,5 @@
+"""The agent loop (`Agent`) and a single model call (`generate`)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -37,82 +39,6 @@ from nano_harness.tracing import emit, span
 if TYPE_CHECKING:
     from nano_harness.chat import Chat
 
-# Model stop reasons that end a run without a normal answer
-_NOT_OK = ("max_tokens", "refusal", "error")
-
-
-def _as_messages(input: str | list[Message]) -> list[Message]:
-    if isinstance(input, str):
-        return [Message(role="user", parts=[TextPart(text=input)])]
-    return list(input)
-
-
-def _resolve(model: str | Provider) -> tuple[Provider, str]:
-    if isinstance(model, str):
-        return resolve(model)
-    return model, getattr(model, "default_model", None) or "unknown"
-
-
-async def _complete_with_retry(
-    provider: Provider, req: Request, max_retries: int
-) -> Response:
-    for attempt in range(max_retries + 1):
-        try:
-            return await provider.complete(req)
-        except (AuthError, InvalidRequestError):
-            raise
-        except (RateLimitError, ProviderError) as exc:
-            if attempt == max_retries:
-                raise
-            delay = 2**attempt * 0.1  # 0.1s, 0.2s, 0.4s, ...
-            emit("retry", attempt=attempt + 1, error=str(exc), delay=delay)
-            await asyncio.sleep(delay)
-    raise AssertionError("unreachable")
-
-
-async def generate(
-    model: str | Provider,
-    messages: str | list[Message],
-    *,
-    system: str | None = None,
-    tools: list[Tool] | None = None,
-    response_format: type | None = None,
-    max_tokens: int | None = None,
-    temperature: float | None = None,
-    max_retries: int = 0,
-    timeout: float | None = None,
-    **kwargs: Any,
-) -> Response:
-    """One model call: resolve provider, build request, call with retries."""
-    provider, model_name = _resolve(model)
-    req = Request(
-        model=model_name,
-        messages=_as_messages(messages),
-        system=system,
-        tools=list(tools or []),
-        max_tokens=max_tokens,
-        temperature=temperature,
-        response_format=response_format,
-        extra=kwargs,
-    )
-
-    async with span("llm_call"):
-        emit("llm_start", model=model_name)
-        start = time.time()
-        try:
-            async with asyncio.timeout(timeout):
-                resp = await _complete_with_retry(provider, req, max_retries)
-        except TimeoutError:
-            raise ProviderError(f"generate() timed out after {timeout}s") from None
-        emit(
-            "llm_end",
-            model=model_name,
-            latency=time.time() - start,
-            stop_reason=resp.stop_reason,
-            usage=asdict(resp.usage),
-        )
-    return resp
-
 
 @dataclass
 class Agent:
@@ -129,15 +55,12 @@ class Agent:
     temperature: float | None = None
     options: dict = field(default_factory=dict)  # provider kwargs, e.g. reasoning
 
-    def chat(self) -> Chat:
-        """Start a new conversation with this agent."""
-        from nano_harness.chat import Chat
-
-        return Chat(self)
-
     async def iter(self, input: str | list[Message]) -> AsyncIterator[Event]:
         """Run the loop, yielding events. The last event is always `Final`."""
-        messages = _as_messages(input)
+        if isinstance(input, str):
+            messages = [Message(role="user", parts=[TextPart(text=input)])]
+        else:
+            messages = list(input)
         usage = Usage()
         resp: Response | None = None
         stop = "max_turns"
@@ -168,8 +91,9 @@ class Agent:
 
                 calls = [p for p in resp.message.parts if isinstance(p, ToolCall)]
                 if not calls:
-                    ok = resp.stop_reason not in _NOT_OK
-                    stop = "end_turn" if ok else resp.stop_reason
+                    # A cut-off, refused or failed reply ends the run with that reason
+                    failed = resp.stop_reason in ("max_tokens", "refusal", "error")
+                    stop = resp.stop_reason if failed else "end_turn"
                     break
 
                 for call in calls:
@@ -207,3 +131,81 @@ class Agent:
         if result is None:
             raise RuntimeError("Agent loop ended without a Final event")
         return result
+
+    def chat(self) -> Chat:
+        """Start a new conversation with this agent."""
+        from nano_harness.chat import Chat
+
+        return Chat(self)
+
+
+async def generate(
+    model: str | Provider,
+    messages: str | list[Message],
+    *,
+    system: str | None = None,
+    tools: list[Tool] | None = None,
+    response_format: type | None = None,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    max_retries: int = 0,
+    timeout: float | None = None,
+    **kwargs: Any,
+) -> Response:
+    """One model call: resolve provider, build request, call with retries."""
+    provider, model_name = _resolve(model)
+    if isinstance(messages, str):
+        messages = [Message(role="user", parts=[TextPart(text=messages)])]
+    req = Request(
+        model=model_name,
+        messages=list(messages),
+        system=system,
+        tools=list(tools or []),
+        max_tokens=max_tokens,
+        temperature=temperature,
+        response_format=response_format,
+        extra=kwargs,
+    )
+
+    async with span("llm_call"):
+        emit("llm_start", model=model_name)
+        start = time.time()
+        try:
+            async with asyncio.timeout(timeout):
+                resp = await _complete_with_retry(provider, req, max_retries)
+        except TimeoutError:
+            raise ProviderError(f"generate() timed out after {timeout}s") from None
+        emit(
+            "llm_end",
+            model=model_name,
+            latency=time.time() - start,
+            stop_reason=resp.stop_reason,
+            usage=asdict(resp.usage),
+        )
+    return resp
+
+
+# --- Helpers ---
+
+
+def _resolve(model: str | Provider) -> tuple[Provider, str]:
+    if isinstance(model, str):
+        return resolve(model)
+    return model, getattr(model, "default_model", None) or "unknown"
+
+
+async def _complete_with_retry(
+    provider: Provider, req: Request, max_retries: int
+) -> Response:
+    for attempt in range(max_retries + 1):
+        try:
+            return await provider.complete(req)
+        except (AuthError, InvalidRequestError):
+            raise
+        except (RateLimitError, ProviderError) as exc:
+            if attempt == max_retries:
+                raise
+            delay = 2**attempt * 0.1  # 0.1s, 0.2s, 0.4s, ...
+            emit("retry", attempt=attempt + 1, error=str(exc), delay=delay)
+            await asyncio.sleep(delay)
+    raise AssertionError("unreachable")

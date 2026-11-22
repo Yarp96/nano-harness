@@ -474,3 +474,30 @@ def test_provider_protocol():
     provider = GoogleProvider(api_key="test")
     assert isinstance(provider, Provider)
     assert provider.name == "google"
+
+
+@pytest.mark.parametrize(
+    ("content", "is_error", "expected"),
+    [
+        ('{"temp": 4, "sky": "cloudy"}', False, {"temp": 4, "sky": "cloudy"}),
+        ("[1, 2]", False, {"result": [1, 2]}),
+        ("4°C and cloudy", False, {"result": "4°C and cloudy"}),
+        ("station offline", True, {"error": "station offline"}),
+    ],
+)
+def test_build_request_tool_result_response_shapes(content, is_error, expected):
+    req = Request(
+        model="gemini-2.5-flash",
+        messages=[
+            Message(
+                role="user",
+                parts=[
+                    ToolResult(
+                        call_id="c1", name="f", content=content, is_error=is_error
+                    )
+                ],
+            )
+        ],
+    )
+    part = build_request(req)["contents"][0]["parts"][0]
+    assert part["function_response"]["response"] == expected

@@ -47,6 +47,120 @@ def tool(fn: Callable | None = None, *, timeout: float | None = None) -> Any:
     return wrap(fn) if fn is not None else wrap
 
 
+async def execute_tool_calls(
+    tools: list[Tool],
+    calls: list[ToolCall],
+    approve: Callable[[ToolCall], Any] | None = None,
+) -> list[ToolResult]:
+    """Run tool calls concurrently. Results come back in call order.
+
+    `approve` is an optional async (ToolCall) -> bool; False skips the call.
+    """
+    tool_map = {t.name: t for t in tools}
+
+    async def run_one(call: ToolCall) -> ToolResult:
+        emit("tool_call", name=call.name, call_id=call.id, arguments=call.arguments)
+        t = tool_map.get(call.name)
+        if t is None:
+            result = ToolResult(
+                call_id=call.id,
+                name=call.name,
+                content=f"Unknown tool: {call.name}",
+                is_error=True,
+            )
+        elif approve is not None and not await approve(call):
+            result = ToolResult(
+                call_id=call.id,
+                name=call.name,
+                content="Tool call denied by on_tool_call",
+                is_error=True,
+            )
+        else:
+            result = await execute_tool(t, call)
+        emit(
+            "tool_result",
+            name=call.name,
+            call_id=call.id,
+            is_error=result.is_error,
+            content=result.content,
+        )
+        return result
+
+    async with span("tool_execution"):
+        return list(await asyncio.gather(*[run_one(c) for c in calls]))
+
+
+async def execute_tool(t: Tool, call: ToolCall) -> ToolResult:
+    try:
+        if inspect.iscoroutinefunction(t.fn):
+            coro = t.fn(**call.arguments)
+        else:
+            coro = asyncio.to_thread(t.fn, **call.arguments)
+
+        if t.timeout is not None:
+            result = await asyncio.wait_for(coro, timeout=t.timeout)
+        else:
+            result = await coro
+
+        is_json = isinstance(result, (dict, list))
+        content = json.dumps(result) if is_json else str(result)
+        return ToolResult(call_id=call.id, name=call.name, content=content)
+    except TimeoutError:
+        return ToolResult(
+            call_id=call.id,
+            name=call.name,
+            content=f"Tool '{call.name}' timed out after {t.timeout}s",
+            is_error=True,
+        )
+    except Exception as exc:
+        return ToolResult(
+            call_id=call.id,
+            name=call.name,
+            content=str(exc),
+            is_error=True,
+        )
+
+
+# --- Schemas: type hints <-> JSON ---
+
+
+def dataclass_to_json_schema(cls: type) -> dict:
+    if not is_dataclass(cls):
+        raise TypeError(f"{cls} is not a dataclass")
+
+    hints = get_type_hints(cls)
+    properties: dict[str, dict] = {}
+    required: list[str] = []
+
+    for f in fields(cls):
+        properties[f.name] = _type_to_json_schema(hints[f.name])
+        if f.default is MISSING and f.default_factory is MISSING:
+            required.append(f.name)
+
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    return schema
+
+
+def parse_structured(data: str | dict | None, response_format: type) -> Any:
+    """Build a `response_format` instance from JSON text or a dict.
+
+    Returns None on any failure so the caller can decide how to recover.
+    """
+    if not data:
+        return None
+    try:
+        if isinstance(data, str):
+            data = json.loads(data)
+        return _convert(data, response_format)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+# --- Helpers ---
+
+
 def _split_docstring(doc: str) -> tuple[str, dict[str, str]]:
     """Split a Google-style docstring into (description, {param: description})."""
     lines = doc.splitlines()
@@ -79,7 +193,35 @@ def _split_docstring(doc: str) -> tuple[str, dict[str, str]]:
     return "\n".join(lines[:start]).strip(), args
 
 
-# --- JSON schema from type hints ---
+def _build_parameters_schema(
+    fn: Callable, arg_docs: dict[str, str] | None = None
+) -> dict:
+    hints = get_type_hints(fn)
+    arg_docs = arg_docs or {}
+    sig = inspect.signature(fn)
+
+    properties: dict[str, dict] = {}
+    required: list[str] = []
+
+    for name, param in sig.parameters.items():
+        if name in ("self", "cls"):
+            continue
+
+        hint = hints.get(name)
+        if hint is None:
+            raise TypeError(f"Parameter '{name}' has no type annotation")
+
+        properties[name] = _type_to_json_schema(hint)
+        if name in arg_docs:
+            properties[name]["description"] = arg_docs[name]
+
+        if param.default is inspect.Parameter.empty:
+            required.append(name)
+
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    return schema
 
 
 def _type_to_json_schema(hint: Any) -> dict:
@@ -123,74 +265,6 @@ def _type_to_json_schema(hint: Any) -> dict:
     raise TypeError(f"Unsupported type hint: {hint}")
 
 
-def _build_parameters_schema(
-    fn: Callable, arg_docs: dict[str, str] | None = None
-) -> dict:
-    hints = get_type_hints(fn)
-    arg_docs = arg_docs or {}
-    sig = inspect.signature(fn)
-
-    properties: dict[str, dict] = {}
-    required: list[str] = []
-
-    for name, param in sig.parameters.items():
-        if name in ("self", "cls"):
-            continue
-
-        hint = hints.get(name)
-        if hint is None:
-            raise TypeError(f"Parameter '{name}' has no type annotation")
-
-        properties[name] = _type_to_json_schema(hint)
-        if name in arg_docs:
-            properties[name]["description"] = arg_docs[name]
-
-        if param.default is inspect.Parameter.empty:
-            required.append(name)
-
-    schema: dict[str, Any] = {"type": "object", "properties": properties}
-    if required:
-        schema["required"] = required
-    return schema
-
-
-def dataclass_to_json_schema(cls: type) -> dict:
-    if not is_dataclass(cls):
-        raise TypeError(f"{cls} is not a dataclass")
-
-    hints = get_type_hints(cls)
-    properties: dict[str, dict] = {}
-    required: list[str] = []
-
-    for f in fields(cls):
-        properties[f.name] = _type_to_json_schema(hints[f.name])
-        if f.default is MISSING and f.default_factory is MISSING:
-            required.append(f.name)
-
-    schema: dict[str, Any] = {"type": "object", "properties": properties}
-    if required:
-        schema["required"] = required
-    return schema
-
-
-# --- JSON back into dataclasses (structured output) ---
-
-
-def parse_structured(data: str | dict | None, response_format: type) -> Any:
-    """Build a `response_format` instance from JSON text or a dict.
-
-    Returns None on any failure so the caller can decide how to recover.
-    """
-    if not data:
-        return None
-    try:
-        if isinstance(data, str):
-            data = json.loads(data)
-        return _convert(data, response_format)
-    except (json.JSONDecodeError, TypeError, ValueError):
-        return None
-
-
 def _convert(value: Any, hint: Any) -> Any:
     """Turn decoded JSON into `hint`, building nested dataclasses.
 
@@ -228,80 +302,3 @@ def _convert(value: Any, hint: Any) -> Any:
     ):
         raise TypeError(f"expected {base.__name__}, got {value!r}")
     return value
-
-
-# --- Execution ---
-
-
-async def execute_tool(t: Tool, call: ToolCall) -> ToolResult:
-    try:
-        if inspect.iscoroutinefunction(t.fn):
-            coro = t.fn(**call.arguments)
-        else:
-            coro = asyncio.to_thread(t.fn, **call.arguments)
-
-        if t.timeout is not None:
-            result = await asyncio.wait_for(coro, timeout=t.timeout)
-        else:
-            result = await coro
-
-        is_json = isinstance(result, (dict, list))
-        content = json.dumps(result) if is_json else str(result)
-        return ToolResult(call_id=call.id, name=call.name, content=content)
-    except TimeoutError:
-        return ToolResult(
-            call_id=call.id,
-            name=call.name,
-            content=f"Tool '{call.name}' timed out after {t.timeout}s",
-            is_error=True,
-        )
-    except Exception as exc:
-        return ToolResult(
-            call_id=call.id,
-            name=call.name,
-            content=str(exc),
-            is_error=True,
-        )
-
-
-async def execute_tool_calls(
-    tools: list[Tool],
-    calls: list[ToolCall],
-    approve: Callable[[ToolCall], Any] | None = None,
-) -> list[ToolResult]:
-    """Run tool calls concurrently. Results come back in call order.
-
-    `approve` is an optional async (ToolCall) -> bool; False skips the call.
-    """
-    tool_map = {t.name: t for t in tools}
-
-    async def run_one(call: ToolCall) -> ToolResult:
-        emit("tool_call", name=call.name, call_id=call.id, arguments=call.arguments)
-        t = tool_map.get(call.name)
-        if t is None:
-            result = ToolResult(
-                call_id=call.id,
-                name=call.name,
-                content=f"Unknown tool: {call.name}",
-                is_error=True,
-            )
-        elif approve is not None and not await approve(call):
-            result = ToolResult(
-                call_id=call.id,
-                name=call.name,
-                content="Tool call denied by on_tool_call",
-                is_error=True,
-            )
-        else:
-            result = await execute_tool(t, call)
-        emit(
-            "tool_result",
-            name=call.name,
-            call_id=call.id,
-            is_error=result.is_error,
-            content=result.content,
-        )
-        return result
-
-    async with span("tool_execution"):
-        return list(await asyncio.gather(*[run_one(c) for c in calls]))

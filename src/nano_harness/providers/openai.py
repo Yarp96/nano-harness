@@ -62,7 +62,12 @@ def build_request(req: Request) -> dict:
                         {
                             "type": "function_call_output",
                             "call_id": part.call_id,
-                            "output": part.content,
+                            # No error flag in this API: mark failures in the text
+                            "output": (
+                                f"Error: {part.content}"
+                                if part.is_error
+                                else part.content
+                            ),
                         }
                     )
         elif msg.role == "assistant":
