@@ -20,8 +20,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from types import ModuleType
 
 from nano_harness import tracing
+from nano_harness.boost.adapter import load_adapter
 from nano_harness.boost.config import Config, load_agent
 from nano_harness.boost.judge import judge
 from nano_harness.boost.report import write_report
@@ -57,6 +59,7 @@ class RunRecord:
     judge_usage: Usage = field(default_factory=Usage)
     error: str | None = None
     hidden: bool = False  # a holdout task: never shown
+    details: dict = field(default_factory=dict)  # from an adapter: a reward breakdown
 
 
 @dataclass
@@ -90,18 +93,21 @@ async def bench(
     for model in (agent.model, config.judge_model):
         if isinstance(model, str):
             resolve(model)  # fail now on a missing SDK, before any output
-    tasks = load_tasks(config.tasks)
-    hidden_ids: set[str] = set()
-    if config.holdout is not None:
-        holdout = load_tasks(config.holdout)
-        both = {t["id"] for t in tasks} & {t["id"] for t in holdout}
-        if both:
-            raise ValueError(
-                f"These ids are in both {config.tasks.name} and {config.holdout.name}:"
-                f" {', '.join(sorted(both))}"
-            )
-        tasks += holdout
-        hidden_ids = {t["id"] for t in holdout}
+    adapter = load_adapter(config) if config.adapter is not None else None
+    if adapter is not None:
+        tasks = _checked(adapter.tasks(), "tasks()")
+        holdout = _checked(getattr(adapter, "holdout", list)(), "holdout()")
+        sources = "the adapter's tasks() and holdout()"
+    else:
+        assert config.tasks is not None
+        tasks = load_tasks(config.tasks)
+        holdout = load_tasks(config.holdout) if config.holdout is not None else []
+        sources = f"{config.tasks.name} and {getattr(config.holdout, 'name', '')}"
+    both = {t["id"] for t in tasks} & {t["id"] for t in holdout}
+    if both:
+        raise ValueError(f"These ids are in both {sources}: {', '.join(sorted(both))}")
+    tasks += holdout
+    hidden_ids = {t["id"] for t in holdout}
     if task_ids:
         unknown = set(task_ids) - {t["id"] for t in tasks}
         if unknown:
@@ -128,7 +134,10 @@ async def bench(
 
     async def run(task: dict, repeat: int) -> RunRecord:
         async with limiter:
-            record = await _run_task(agent, task, repeat, checks, config, rubric)
+            if adapter is not None:
+                record = await _run_adapter_task(adapter, agent, task, repeat, config)
+            else:
+                record = await _run_task(agent, task, repeat, checks, config, rubric)
         record.hidden = task["id"] in hidden_ids
         if on_run is not None:
             on_run(record)
@@ -228,7 +237,51 @@ async def _run_task(
     return record
 
 
+async def _run_adapter_task(
+    adapter: ModuleType, agent: Agent, task: dict, repeat: int, config: Config
+) -> RunRecord:
+    """One run through the adapter, which runs and scores it."""
+    record = RunRecord(task_id=task["id"], repeat=repeat)
+    async with span("bench_run", task_id=task["id"], repeat=repeat):
+        start = time.monotonic()
+        try:
+            async with asyncio.timeout(config.timeout):
+                run = await adapter.run(agent, task)
+        except AuthError:
+            raise  # setup problem: stop the bench
+        except (HarnessError, TimeoutError) as exc:
+            record.error = f"{type(exc).__name__}: {exc}"
+            if isinstance(exc, TimeoutError):
+                record.error = f"the run took longer than {config.timeout}s"
+            record.score = 0.0
+            record.duration = round(time.monotonic() - start, 2)
+            return record
+        record.duration = round(time.monotonic() - start, 2)
+    if run.score is not None:  # None: ungradable, left out like a failed judge
+        record.score = min(1.0, max(0.0, float(run.score)))
+    record.answer = run.answer
+    record.transcript = run.transcript
+    record.details = run.details
+    record.usage = run.usage
+    record.judge_usage = run.eval_usage
+    record.stop_reason = run.stop_reason
+    record.turns = run.turns
+    record.error = run.error
+    return record
+
+
 # --- Helpers ---
+
+
+def _checked(tasks: list[dict], where: str) -> list[dict]:
+    """An adapter's tasks: dicts with unique string ids."""
+    tasks = list(tasks)
+    ids = [t.get("id") if isinstance(t, dict) else None for t in tasks]
+    if not all(isinstance(i, str) and i for i in ids):
+        raise ValueError(f"adapter {where}: every task needs a string `id`")
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"adapter {where}: duplicate task ids")
+    return tasks
 
 
 def _mean(values: list[float | None]) -> float | None:

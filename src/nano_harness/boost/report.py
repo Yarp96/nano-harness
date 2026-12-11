@@ -143,6 +143,9 @@ def _task_detail(
             for name, value in run.checks.items()
         )
         lines.append(f"- **Checks:** {checks}")
+    if run.details:
+        lines.append("- **Details:**")
+        lines += [f"  - {k}: {_one_line(str(v))}" for k, v in run.details.items()]
     if run.judge_score is not None:
         reasoning = _one_line(run.judge_reasoning or "")
         lines.append(f"- **Judge {run.judge_score:.2f}:** {reasoning}")

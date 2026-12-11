@@ -42,11 +42,13 @@ class NanoAgent(HalfDuplexAgent[State]):
         domain_policy: str,
         agent: Agent,
         descriptions: dict[str, str],
+        loop: asyncio.AbstractEventLoop | None = None,
     ):
         super().__init__(tools=tools, domain_policy=domain_policy)
         self.agent = agent
         self.system = (agent.system or "").replace("{policy}", domain_policy)
         self.nano_tools = [_convert_tool(t, descriptions) for t in tools]
+        self.loop = loop  # where model calls run (default: a background loop)
 
     def get_init_state(self, message_history=None) -> State:
         state = State()
@@ -57,6 +59,7 @@ class NanoAgent(HalfDuplexAgent[State]):
     def generate_next_message(self, message, state: State):
         _add(state, message)
         resp = _on_loop(
+            self.loop,
             generate(
                 self.agent.model,
                 state.messages,
@@ -66,7 +69,7 @@ class NanoAgent(HalfDuplexAgent[State]):
                 temperature=self.agent.temperature,
                 max_retries=self.agent.max_retries,
                 **self.agent.options,
-            )
+            ),
         )
         state.messages.append(resp.message)
         state.usage = state.usage + resp.usage
@@ -88,6 +91,7 @@ class NanoAgent(HalfDuplexAgent[State]):
                 "prompt_tokens": resp.usage.input_tokens,
                 "completion_tokens": resp.usage.output_tokens,
             },
+            cost=_cost(self.agent.model, resp.usage),
         )
         return reply, state
 
@@ -108,6 +112,15 @@ usage = _Usage()
 
 
 # --- Helpers ---
+
+
+# USD per million tokens (input, output), for τ-bench's cost figures
+PRICES = {"openai:gpt-6-luna": (0.10, 0.50)}
+
+
+def _cost(model, used: Usage) -> float:
+    price_in, price_out = PRICES.get(str(model), (0.0, 0.0))
+    return (used.input_tokens * price_in + used.output_tokens * price_out) / 1e6
 
 
 def _convert_tool(t: TauTool, descriptions: dict[str, str]) -> Tool:
@@ -162,11 +175,13 @@ _loop: asyncio.AbstractEventLoop | None = None
 _loop_lock = threading.Lock()
 
 
-def _on_loop(coro):
-    """Run a coroutine on the shared background loop and wait for its result."""
+def _on_loop(loop: asyncio.AbstractEventLoop | None, coro):
+    """Run a coroutine on `loop` (or a shared background one) and wait for it."""
     global _loop
-    with _loop_lock:
-        if _loop is None:
-            _loop = asyncio.new_event_loop()
-            threading.Thread(target=_loop.run_forever, daemon=True).start()
-    return asyncio.run_coroutine_threadsafe(coro, _loop).result()
+    if loop is None:
+        with _loop_lock:
+            if _loop is None:
+                _loop = asyncio.new_event_loop()
+                threading.Thread(target=_loop.run_forever, daemon=True).start()
+        loop = _loop
+    return asyncio.run_coroutine_threadsafe(coro, loop).result()

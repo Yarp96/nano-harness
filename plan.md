@@ -405,6 +405,22 @@ submissions.
   run its built-in agent on ~10 tasks with cheap models for cost, time and baseline.
 - Other candidates considered: AppWorld (state-based, single instruction, but built for
   code-writing agents), BFCL v3 multi-turn (state-based, scripted dialogues).
+- **Progress (2026-12-11):**
+  - The repo is now "τ-bench 2.0" (`../tau2-bench`, own uv environment, LiteLLM).
+    Retail has an official split: 74 train, 40 test tasks.
+  - τ-bench's built-in agent can't use luna (LiteLLM's chat route: no temperature 0,
+    no tools with reasoning). Ours goes through nano-harness's Responses adapter.
+  - `examples/tau2/`: `retail_agent/` (editable: instructions around the policy, tool
+    descriptions, settings), `tau_adapter.py` (a τ-bench agent backed by nano-harness),
+    `tau_bench.py` (the `nh` adapter: the 74 train tasks, reward breakdown and missed
+    reference actions as details), `harness.toml`.
+  - Adapters built as decided: `[evals] adapter = "file.py"` with `tasks()`,
+    `async run(agent, task) -> Run` and optional `holdout()`; a run may be ungradable
+    (`score=None`). Feasibility: 10 tasks 0.70, ~53k agent tokens per task.
+  - Luna as the simulated customer sometimes quits in its first message; those runs
+    aren't graded instead of counting against the agent.
+  - Protocol: boost on train (1 run per task, luna as agent, customer and judge, about
+    $0.60 a bench), then measure v0 and the best version on the 40 test tasks.
 
 ## Open questions
 

@@ -89,6 +89,7 @@ kept when all three hold:
 |---|---|---|
 | `agent` | | the file that defines `agent = Agent(...)` (`file.py:name` for another name) |
 | `[evals]` `tasks`, `rubric`, `checks`, `holdout` | | the eval files; a rubric needs `[judge] model` |
+| `[evals]` `adapter` | | instead of the eval files: a module that lists, runs and scores tasks, e.g. an external benchmark (see `nano_harness/boost/adapter.py` and [`examples/tau2/`](examples/tau2)) |
 | `[evals]` `required` | `[]` | checks that score a run 0 when they fail |
 | `[evals]` `timeout` | 300 | seconds one run may take |
 | `[judge]` `model` | | any `"provider:model"` |

@@ -20,7 +20,8 @@ _project_roots: set[Path] = set()
 class Config:
     root: Path  # the folder holding harness.toml; other paths are relative to it
     agent: str  # file defining `agent`, e.g. "my_agent/agent.py" (or "...py:name")
-    tasks: Path
+    tasks: Path | None = None  # tasks.jsonl, or else an adapter runs the tasks
+    adapter: Path | None = None  # a module that lists, runs and scores tasks
     rubric: Path | None = None
     checks: Path | None = None
     holdout: Path | None = None  # hidden tasks: count in the score, never shown
@@ -52,13 +53,19 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
 
     if "agent" not in data:
         raise ValueError(f'{path.name}: missing `agent = "path/to/agent.py"`')
-    if "tasks" not in evals:
-        raise ValueError(f"{path.name}: missing `tasks` in [evals]")
+    if "tasks" not in evals and "adapter" not in evals:
+        raise ValueError(f"{path.name}: missing `tasks` (or an `adapter`) in [evals]")
+    if "adapter" in evals and evals.keys() & {"tasks", "rubric", "checks", "holdout"}:
+        raise ValueError(
+            f"{path.name}: with an `adapter`, it runs and scores the tasks: remove"
+            " tasks, rubric, checks and holdout from [evals]"
+        )
 
     config = Config(
         root=root,
         agent=data["agent"],
-        tasks=root / evals["tasks"],
+        tasks=root / evals["tasks"] if "tasks" in evals else None,
+        adapter=root / evals["adapter"] if "adapter" in evals else None,
         rubric=root / evals["rubric"] if "rubric" in evals else None,
         checks=root / evals["checks"] if "checks" in evals else None,
         holdout=root / evals["holdout"] if "holdout" in evals else None,
@@ -76,7 +83,7 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         editable=list(boost.get("editable", [])),
     )
 
-    if config.rubric is None and config.checks is None:
+    if config.adapter is None and config.rubric is None and config.checks is None:
         raise ValueError(f"{path.name}: [evals] needs a `rubric`, `checks`, or both")
     if config.timeout is not None and config.timeout <= 0:
         raise ValueError(f"{path.name}: timeout must be more than 0 seconds")
@@ -84,7 +91,8 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         raise ValueError(f"{path.name}: `required` checks need a `checks` file")
     if config.rubric is not None and config.judge_model is None:
         raise ValueError(f'{path.name}: a rubric needs [judge] model = "provider:..."')
-    for file in (config.tasks, config.rubric, config.checks, config.holdout):
+    evals_files = [config.tasks, config.adapter, config.rubric, config.checks]
+    for file in (*evals_files, config.holdout):
         if file is not None and not file.is_file():
             raise ValueError(f"{path.name}: file not found: {file}")
     counts = [config.repeats, config.concurrency, config.versions, config.patience]

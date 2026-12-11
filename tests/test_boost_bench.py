@@ -241,6 +241,115 @@ def test_load_agent_errors(tmp_path):
             load_agent(config)
 
 
+# --- adapters ---
+
+ADAPTER = """
+import asyncio
+
+from nano_harness.boost.adapter import Run
+from nano_harness.errors import ProviderError
+from nano_harness.messages import Usage
+
+
+def tasks():
+    return [{"id": "good"}, {"id": "bad", "expected": "a refund"}, {"id": "slow"},
+            {"id": "broken"}, {"id": "quit"}]
+
+
+def holdout():
+    return [{"id": "secret"}]
+
+
+async def run(agent, task):
+    if task["id"] == "slow":
+        await asyncio.sleep(60)
+    if task["id"] == "broken":
+        raise ProviderError("customer simulator down")
+    if task["id"] == "quit":
+        return Run(score=None, error="the simulated customer quit")
+    score = {"good": 1, "bad": 0, "secret": 1}[task["id"]]
+    return Run(
+        score=score,
+        transcript="customer: hi\\nagent: " + task["id"],
+        answer=task["id"],
+        details={"database": "matches" if score else "differs"},
+        usage=Usage(10, 5),
+        eval_usage=Usage(3, 1),
+        stop_reason="user_stop",
+        turns=2,
+    )
+"""
+
+
+def make_adapter_project(
+    tmp_path: Path, adapter: str = ADAPTER, evals: str = ""
+) -> Path:
+    module = f"agent_{uuid.uuid4().hex[:8]}"
+    bench_module = f"bench_{uuid.uuid4().hex[:8]}"
+    (tmp_path / f"{module}.py").write_text(AGENT_MODULE, encoding="utf-8")
+    (tmp_path / f"{bench_module}.py").write_text(adapter, encoding="utf-8")
+    config = tmp_path / "harness.toml"
+    config.write_text(
+        f'agent = "{module}.py"\n\n[evals]\nadapter = "{bench_module}.py"\n'
+        f"timeout = 0.5\n{evals}",
+        encoding="utf-8",
+    )
+    return config
+
+
+async def test_bench_with_an_adapter(tmp_path):
+    config = load_config(make_adapter_project(tmp_path))
+    out = tmp_path / "out"
+    result = await bench(config, out)
+
+    assert result.task_scores == {
+        "good": 1.0,
+        "bad": 0.0,
+        "slow": 0.0,
+        "broken": 0.0,
+        "quit": None,  # not graded: left out of the score
+        "secret": 1.0,
+    }
+    assert result.score == round(2 / 5, 4)
+    assert result.hidden == ["secret"]
+    runs = {r.task_id: r for r in result.runs}
+    assert runs["slow"].error == "the run took longer than 0.5s"
+    assert runs["broken"].error == "ProviderError: customer simulator down"
+    good = runs["good"]
+    assert (good.answer, good.stop_reason, good.turns) == ("good", "user_stop", 2)
+    assert good.transcript == "customer: hi\nagent: good"
+    assert good.details == {"database": "matches"}
+    assert (good.usage.input_tokens, good.judge_usage.input_tokens) == (10, 3)
+    assert result.duration < 5
+
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "- **Expected:** a refund\n- **Details:**\n  - database: differs" in report
+    assert "secret" not in report
+    saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    assert saved["tasks"]["bad"]["runs"][0]["details"] == {"database": "differs"}
+
+
+@pytest.mark.parametrize(
+    ("adapter", "evals", "message"),
+    [
+        (ADAPTER, 'tasks = "tasks.jsonl"\n', "with an `adapter`, it runs and scores"),
+        ("def tasks():\n    return []\n", "", r"has no run\(\)"),
+        (
+            "def tasks():\n    return [{'id': 'a'}, {'id': 'a'}]\n"
+            "async def run(agent, task): ...\n",
+            "",
+            "duplicate task ids",
+        ),
+    ],
+)
+async def test_adapter_errors(tmp_path, adapter, evals, message):
+    (tmp_path / "tasks.jsonl").write_text('{"id": "a", "input": "x"}', encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        await bench(
+            load_config(make_adapter_project(tmp_path, adapter, evals)), tmp_path
+        )
+
+
 # --- tasks and checks ---
 
 
