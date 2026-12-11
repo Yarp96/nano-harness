@@ -1,0 +1,34 @@
+{
+ "id": "msg_011ChJEp7qTgNnMDAVTXZWe6",
+ "content": [
+  {
+   "signature": "CAQS3AUKEAgUGAI4AUIIdGhpbmtpbmcSDDYCJnruRXlKJC8WWhoMcerh+7L026AYKtczIjDCou6+y/lRYN93YXWadvwTW8ddYk5XR/mDr75xUGXGsCfneLZDmd8HXB8tN8PZw10q+QR67MWbuwCIxxqFEAUecsbZ3SXa7fDIHew4zzR1w60LVhq62NR8mVuIPqD1PLIqzBWH3KW9v+R7KZbPU/bB4VcSoJ/ejilZ7gvOPtXYbXyfgqsXoXDDcNLUx9QWxZDrzJ+9vH3YmdD3f9rUyuBiph1I16c8y/uA22HoNH2KbX4a1DZYJwXJlr4m+67tO4iHj5+FfxELL3XyUZVVWwj7SWg7u47CQ9jXRpcUYbkQCKCmjyo09GXBW8FkpDKauRJzk0vQjNH5+wE05bFVrQnxqOMszdNtFDRplLbDlO7DKg2NjVEESJfTG1JZfyjZ7U9OTPgXjHNKN0vBXqgr3gFAp7wlVg1mpDVeDZ+s5HUeFKjucexAYSo17hOoeBBCHzXnkxGZcDghRXtYdivqysn/itQPCg5qlGPBzhMUIvmH4FI16EdSEd2lJFNp+SZ1o/AFdBUi64R60kmjxeHcDAFfm51xFxCLt6LD6G/95Viu7R4vlHdr9wfCgUSIApGpqdFBg1toVgweOHNgIIPzGuA6j+UEC3tDNYA/ww4NYtn7BFDvIvMYBGYA3t241QYuB3hoizdJosXb3FmuKV0ExZpEOlAiK2qhx2a4DSPA/Eb2XnJqXCzOxuSYrmMjwt7Q6bYu+/Ols2i/4iPAWOQlzFdHAhOxxeew4mEQrxqHxirhV9WNRDuyEShwnd7KgEocqEkP11dJSMcHnG7cn5nDlQhc4vCzt+p+9qx/2jyB4/IoZ3geVGe364VHWyUOHBX8huB0U3Kw5d7gDkQ1BLx2+U7ByU8ziTJLHBMikLoZoqy6SzSEFL9mGpxXJzF1arJys/co4etTkU99jqkW8ZgYAQ==",
+   "thinking": "",
+   "type": "thinking"
+  },
+  {
+   "text": "The weather service couldn't get data for Oslo because the weather station is offline. Would you like me to try again?",
+   "type": "text"
+  }
+ ],
+ "model": "claude-haiku-5-5",
+ "role": "assistant",
+ "stop_reason": "end_turn",
+ "type": "message",
+ "usage": {
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "inference_geo": "global",
+  "input_tokens": 455,
+  "output_tokens": 82,
+  "output_tokens_details": {
+   "thinking_tokens": 47
+  },
+  "service_tier": "standard",
+  "speed": "standard"
+ }
+}

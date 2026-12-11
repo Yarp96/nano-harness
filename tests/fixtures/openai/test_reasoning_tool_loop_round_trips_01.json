@@ -1,0 +1,130 @@
+{
+ "id": "resp_05c004637e2717ff016b031123356087d1930c06b225c55074",
+ "access_programs": {
+  "cyber": "standard"
+ },
+ "created_at": 1795363107.0,
+ "metadata": {},
+ "model": "gpt-6.1-terra",
+ "object": "response",
+ "output": [
+  {
+   "id": "rs_05c004637e2717ff016b031123efa887d1bccda52d790d838e",
+   "summary": [],
+   "type": "reasoning",
+   "content": [],
+   "encrypted_content": "gAAAAABrAxEk9ZVlmW7x6-MhZgpSoqe1fEXgOfi982v1RaoOgqwIBHmCgl2KydxS7rfn1j8EblVtlEsFc9e9Ap8RebP-KkX2EfbNfYYOexVT6gmPVyrvHhy-Pgkphz4pEUj17rBoLcSRbk4hTCbr3ql_HZWJenHeMqRxn8dM6faZPXBpyg6H_Eh4dEdLEYi8rm_JotJyjeGG68toZ-tQqFhhyn_SzJ2MGc6q1GjVOqLRVw7bhP1Rmp7H3M--mqexGc3KHkhJ5nzJ-y7WesKIvkJJytPVTrdqTEnWCJLyIQCQ-Hd2nrzgkSh0BrgAd9GVMtF6NKKQNq5IJlzxeSCNV3BkXHFiMfg9ViNNRkjrjOMvJzGAjDiyrt_Pghooe8jt23qekiUjFAK7iwwSZAJWR7LGUSDaXUOOvD77iunKDy0dN2zWTMpd0W6K1hLtMbyD9TYDb1FzyS5XxGDJX1P7h8jhzQsLWRhzqsjBNksvXjgdhAJ-OWueWKiRCsbb0IqYdOkB46-_MI__icFZ1Wyd5TzJDw5K_PXFlfhPlA1sBTA2dMkNhXeMOVEvpCsdvlbtXxe7vhFqHQk6LRLQXp_eRLyQ0TQSuiwtzl-uDXLbF-E38H4JRpJyq8KyZW3eEMg9YMczvgi0wQHDJISQ1Za_GLfvSqr1ut1EDCiU83xiLJ9KjXJFpEax46R-hw_ujq7sHizyuGDCoioSCqRW7fqOIRABkqetCsIK_Gnv1MCFIYgFNeHf7Gv71dfNgdUN60Sygc-w6RmulmnTP1tKtsqV_1PgEswxm5O7_tAORHYWEco82gydQ_C5JsCvYUnkldnDdG8vqIzjmmIdQKbvGujFjiX0ji3lb-YqM38aiJPDBE9rzKNnD7tUFwkqMT39LOEbjCJ5UBK53D4ZIWZXnz3ZpvcMLctGKewt0Wy7zRPdfAKW2ECbVNMtHtzIEBoiSEvpRwEijIvrwIUMlK6sB2hSrI24SjdCHZI3Rh7G5-pckB9NBR7pbAOtzebf9u-zzUa_9w9mVBH9D77YPklPdBjGhpUc60VMRlsNJdhr87OdwnH2IZTUZWrqcwmniZFsKk-cRd5T7Z2T8vrzH3eQJ6gvit88bOf56nJohKpS9UHnVD93yJfuoALiYl5fGk5vwfsJNNKJmn7AjaoIx7t6OkHnZrwHR6YJOw_keXHWNfox5KSBwDgCd-3x7b1Bs3OZEadst8SNaeH_DUPTig5Ia7crx3mHkgkteiOEJN-HnLMao5PTkTshwlKm_oojYA0NwpiDyfN6h55x0bsiPWiL4uRHyvrNn450bEkCZCpwB-C3O7rDjUOqxr4MNl7vI_loPePUojZ6GEPGGgV_WOeAFwrHE-rzyz5loJnta66coNsxYljdA8zn544i0T0lC_WOndMQfZ_h064jvBV1wJBKo7boV6sOwsS1x0Fbakr0vvlOd-rOEefaIkenfYLTbDvq_jJChHdADf8sER8i_dvx5XdMJDOfXcdMa3sd4SJ1wwSSzxCKHUCbwyRbftm4KWUTkAWhK4bew6zpLhifLVcCyNxJqYQJ7LCAej5T-OAM1KMExn2l7ej9ouJpdbD3ondAEbl8IgDnSDVrLzv-Nsjq2Wml-HQ35z9ku11KLoJuE0TST8pm-3y3k23IRBfzm_7LafsGHO8HxbxECytStZj3t77x9Z-3cdk_HRQXTOe72_uzgXyJq5rhg5W9xPwaRYuTpyqT0NR94zeTWFCtgxnctxJGCST_e-xVKPy25SOMKcUK66-TND4xZ7qq_az4sArd7c98ru7Fqrrkg3avxXjVuYzSMOpMuS9qDqR5bQ=="
+  },
+  {
+   "arguments": "{\"city\": \"Montreal\", \"unit\": \"c\"}",
+   "call_id": "call_c14199b46cf2420eb3e17f0ed6ef4751",
+   "name": "get_weather",
+   "type": "function_call",
+   "id": "fc_05c004637e2717ff016b03112454e487d18b6eead915be5abc",
+   "status": "completed"
+  },
+  {
+   "arguments": "{\"city\": \"Oslo\", \"unit\": \"c\"}",
+   "call_id": "call_392aedbfd54a4717bfa6ce25ecc33ad2",
+   "name": "get_weather",
+   "type": "function_call",
+   "id": "fc_05c004637e2717ff016b031124b60487d1bad6c03693391113",
+   "status": "completed"
+  }
+ ],
+ "parallel_tool_calls": true,
+ "temperature": 1.0,
+ "tool_choice": "auto",
+ "tools": [
+  {
+   "name": "get_weather",
+   "parameters": {
+    "additionalProperties": false,
+    "properties": {
+     "city": {
+      "type": "string"
+     },
+     "unit": {
+      "enum": [
+       "c",
+       "f"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "city",
+     "unit"
+    ],
+    "type": "object"
+   },
+   "strict": true,
+   "type": "function",
+   "description": "Get current weather for a city."
+  }
+ ],
+ "top_p": 0.98,
+ "background": false,
+ "completed_at": 1795363108.0,
+ "image": {
+  "context_compression": "disabled"
+ },
+ "input_transformations": [],
+ "prompt_cache_retention": "24h",
+ "reasoning": {
+  "context": "all_turns",
+  "effort": "high",
+  "mode": "standard",
+  "summary": "detailed"
+ },
+ "service_tier": "default",
+ "status": "completed",
+ "text": {
+  "format": {
+   "type": "text"
+  },
+  "verbosity": "medium"
+ },
+ "tool_usage": {
+  "image_gen": {
+   "input_tokens": 0,
+   "input_tokens_details": {
+    "image_tokens": 0,
+    "text_tokens": 0
+   },
+   "output_tokens": 0,
+   "total_tokens": 0,
+   "output_tokens_details": {
+    "image_tokens": 0,
+    "text_tokens": 0
+   }
+  },
+  "web_search": {
+   "num_requests": 0
+  }
+ },
+ "top_logprobs": 0,
+ "truncation": "disabled",
+ "usage": {
+  "input_tokens": 73,
+  "input_tokens_details": {
+   "cache_write_tokens": 0,
+   "cached_tokens": 0,
+   "cache_write_tokens_details": {
+    "ttl_12h_tokens": 0,
+    "ttl_30m_tokens": 0
+   }
+  },
+  "output_tokens": 76,
+  "output_tokens_details": {
+   "reasoning_tokens": 16
+  },
+  "total_tokens": 149
+ },
+ "billing": {
+  "payer": "developer"
+ },
+ "frequency_penalty": 0.0,
+ "presence_penalty": 0.0,
+ "store": false
+}

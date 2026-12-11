@@ -24,7 +24,7 @@ from nano_harness.messages import (
     Usage,
 )
 from nano_harness.providers.openai import OpenAIProvider, build_request, parse_response
-from nano_harness.tools import Tool, parse_structured
+from nano_harness.tools import Tool
 
 # ---------------------------------------------------------------------------
 # Helpers to build OpenAI SDK objects with required fields
@@ -320,43 +320,6 @@ def test_build_request_drops_foreign_reasoning():
 # ---------------------------------------------------------------------------
 
 
-def test_parse_response_text():
-    raw = _make_response(output=[_make_output_message("Hello world")])
-    resp = parse_response(raw)
-    assert resp.text == "Hello world"
-    assert len(resp.message.parts) == 1
-    assert isinstance(resp.message.parts[0], TextPart)
-    assert resp.stop_reason == "end_turn"
-    assert resp.raw is raw
-
-
-def test_parse_response_tool_call():
-    raw = _make_response(
-        output=[_make_function_call("call_1", "search", {"q": "test"})]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    tc = resp.message.parts[0]
-    assert isinstance(tc, ToolCall)
-    assert tc.id == "call_1"
-    assert tc.name == "search"
-    assert tc.arguments == {"q": "test"}
-
-
-def test_parse_response_reasoning():
-    raw = _make_response(
-        output=[_make_reasoning_item("deep thought", encrypted_content="enc_abc")]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    rp = resp.message.parts[0]
-    assert isinstance(rp, ReasoningPart)
-    assert rp.text == "deep thought"
-    assert rp.provider_data["encrypted_content"] == "enc_abc"
-    assert rp.provider_data["type"] == "reasoning"
-    assert rp.provider_data["id"] == "rs_test"
-
-
 def test_parse_response_reasoning_no_encrypted():
     raw = _make_response(output=[_make_reasoning_item("thought")])
     resp = parse_response(raw)
@@ -382,33 +345,10 @@ def test_parse_response_usage():
     )
 
 
-def test_parse_response_incomplete_status():
-    raw = _make_response(
-        output=[_make_output_message("partial")], status="incomplete"
-    )
-    resp = parse_response(raw)
-    assert resp.stop_reason == "max_tokens"
-
-
 def test_parse_response_failed_status():
     raw = _make_response(output=[], status="failed")
     resp = parse_response(raw)
     assert resp.stop_reason == "error"
-
-
-def test_parse_response_structured_output_text():
-    @dataclass
-    class City:
-        name: str
-        population: int
-
-    raw = _make_response(
-        output=[_make_output_message('{"name": "Paris", "population": 2161000}')]
-    )
-    parsed = parse_structured(parse_response(raw).text, City)
-    assert isinstance(parsed, City)
-    assert parsed.name == "Paris"
-    assert parsed.population == 2161000
 
 
 def test_parse_response_mixed_output():

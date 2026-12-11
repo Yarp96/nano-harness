@@ -194,7 +194,8 @@ nano-harness/
       google.py
   tests/
     test_*.py        # unit tests (no network)
-    live/            # live tests against real APIs: pytest -m live
+    fixtures/        # real raw provider responses, replayed by test_fixtures.py
+    live/            # live tests against real APIs: pytest -m live [--record]
   examples/
     chat.py          # terminal chat with live pretty traces
 ```

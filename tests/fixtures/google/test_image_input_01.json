@@ -1,0 +1,58 @@
+{
+ "sdkHttpResponse": {
+  "headers": {
+   "x-gemini-service-tier": "standard",
+   "content-type": "application/json; charset=UTF-8",
+   "vary": "Origin, X-Origin, Referer",
+   "content-encoding": "gzip",
+   "date": "Sun, 22 Nov 2026 15:54:57 GMT",
+   "server": "scaffolding on HTTPServer2",
+   "x-xss-protection": "0",
+   "x-frame-options": "SAMEORIGIN",
+   "x-content-type-options": "nosniff",
+   "server-timing": "gfet4t7; dur=1767",
+   "alt-svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+   "transfer-encoding": "chunked"
+  }
+ },
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "Red",
+      "thoughtSignature": "Ep8CCpwCAWkUfRMebRfPeeEkFWc63ZUt7n0wy13a7Wq3bq5w2EbmYBUcqwq4fvRD9-9CZ3UDDW5q2peoeOwkntgfWHyQALCQ9coX_v8je4E2qn1OTRf0Hj9fuCk-PIKfHQ7XdNOSrwLAZWBRiQFYgRvyobJLvVo28CMEy61RgiXoI7V0eIY3hMYQ684UaP5-7aKaQRSOb144HaUN9MhgfPXQ1H24wy3VcHI55ywomOYUUb0TfJwYM4YzldwUrAineT8mWPLZfYg7n1U4Yb9o2A_GEZyl6zrynAmFC5MYZzSLYWMHnAt34deKP5RaiUeLFFyQ9bNVx2Yi9cZ9_SXmXRyTxWIaB4BppyeCvUQctN62_1VeNU_JvXfxD6ULFdKHJg0="
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "modelVersion": "gemini-4-hydrogen",
+ "responseId": "UBADa-f7BOTJ0_gPgIvIsA4",
+ "usageMetadata": {
+  "candidatesTokenCount": 5,
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 5
+   }
+  ],
+  "promptTokenCount": 1131,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 42
+   },
+   {
+    "modality": "IMAGE",
+    "tokenCount": 1089
+   }
+  ],
+  "thoughtsTokenCount": 35,
+  "totalTokenCount": 1171
+ },
+ "automaticFunctionCallingHistory": []
+}

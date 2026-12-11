@@ -1,0 +1,68 @@
+{
+ "sdkHttpResponse": {
+  "headers": {
+   "x-gemini-service-tier": "standard",
+   "content-type": "application/json; charset=UTF-8",
+   "vary": "Origin, X-Origin, Referer",
+   "content-encoding": "gzip",
+   "date": "Sun, 22 Nov 2026 15:55:32 GMT",
+   "server": "scaffolding on HTTPServer2",
+   "x-xss-protection": "0",
+   "x-frame-options": "SAMEORIGIN",
+   "x-content-type-options": "nosniff",
+   "server-timing": "gfet4t7; dur=1455",
+   "alt-svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+   "transfer-encoding": "chunked"
+  }
+ },
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "functionCall": {
+       "id": "call_10763413019608892672",
+       "args": {
+        "city": "Tokyo"
+       },
+       "name": "get_weather"
+      },
+      "thoughtSignature": "EtMCCtACAWkUfRNy-RWB8oKDi55H2iujSEwLKrIa-_F_NxnYnOOnjo72UjZUrg3dmROL6k5iy8OmdGSlST7GMpHKvOg71CE1YVGk6p35t_NlJ9Y2nTVIu0toF-7rIkn8B6Kiw4eqoh3UmBfwbpSL1e4r2J_yLvF9edW06aVg4nlz0qIbosFfio43nVenRQeZUIp_Jd422yt5N4xPb6oEFYJyfyMs1zB5mr2pP72bJ4OmBBU0FrBN5x_5ObrOLrpzeHZBUG94ERM1uqgdKFt-3WshUGSE270NP7a17kG7i8ELZQRk2oGeZS0STSwtFiuAbj2Fyq2QMDTGSBSLbK7yueFZVgreFxFRZoOl3qAK1TmXiLgeYWqIx7vNpq97oYHNK9VC9MhT48wCM0p7D6YwmqqlhKeR3j2-CqYEgSrzjCBAH3K6btB5D8XnWdmZdS4tIhqR2_CH"
+     },
+     {
+      "functionCall": {
+       "id": "call_10763413019608894755",
+       "args": {
+        "city": "Paris"
+       },
+       "name": "get_weather"
+      }
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "modelVersion": "gemini-4-hydrogen",
+ "responseId": "chADa6LqM9u-xdIP2_GCyQo",
+ "usageMetadata": {
+  "candidatesTokenCount": 40,
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 40
+   }
+  ],
+  "promptTokenCount": 128,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 128
+   }
+  ],
+  "thoughtsTokenCount": 50,
+  "totalTokenCount": 218
+ }
+}

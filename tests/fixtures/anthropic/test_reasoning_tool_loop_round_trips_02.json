@@ -1,0 +1,34 @@
+{
+ "id": "msg_011ChJEmW4MiwmGRbYAaoXo5",
+ "content": [
+  {
+   "signature": "CAQStAYKEAgUGAI4AUIIdGhpbmtpbmcSDAowsNFf7TyLQzUs0BoMYij/JYn8slhKBmKcIjDa2FHKjEX5Yvhd+BYZkiLsz02g9FjiD4LoU/HznrxkjwCFd8hjp1sOkIIz96JiEZEq0QXWXgDB6j6vh5HMozned928QxuiISwxniycILF8RN11fZNAzXidnoGUa2oxloG2SYC8LCjeQAlZRnT27jjweYWYqmDUZ3rsq3kiA7AsRO0hsK8JdtbSoqeziWaL2P+IFeuWDOFPXFG3CDFZHhe95PI/SR9ahxP3FoGqa8pObiUV9vpwPojq0Y287EihKuT89p9F3Vy3cBATOuggK9FvXLawXERttDb4vQPOgAIH8FTbCW8UWRnjdp/I+AdKAoggoc2NmO5Zj3t0tN166PlDmoJiX56PNsRMggZnMHkAnJbIN0sBEVEKDgFPMA6bwSWOuXumc9FqzFK2DBbpTOZGxmlsrglp8hY6SyTTbh1wX1W7V5pOW+LV9HH5dDJbo8aTJffwIYLDoz/jn593fsogR09ogEkL60U2MOFM/Qq7HhShjsjELDtKIUh7ovOs7LMw4NN4tqxJPpIa2jbveMiPyXrp8d8lq+z1oxadmJCcu60CbJEqRezhoGcQrXtP3NNmgqTi292X5BnX5JqiCo70xsxBBpoOWpDtvGMRZxcR/AWFIp3KgEIGKKr1BQhBiICPJLItnZXY9K30NO7Fgv9WoU0LekAbb6qV3d3odmBxd1q7/bTihZKazJnAYKxth1VjCV7+evskbx9bSWQMV7gYis/Gc+rbWB/lcDuvws750D0qZmXiON6rcx/hOtJRUlCYpkOUU51yXBEnNAYt/6bdkuE7yk+b3SfzNLl8f7f1kEAF4Gmoq7QHanNtlPOYRpzdDIczGCkkoUj5w9ImBLK3r2uTk8zMM0SusDcl7ixvROYF3djrk8YhsfkhraYDaanJbO8a7e+xDiFIwusbn5p79Ne6gnAeFQlMO1CVHyomBFJ5j874L2AzIOEb/+I9xFkkubaSIp8H/yo5LJRAJCyL+UZURbFRPoBMjMmh6e1yqNQz7quyIUbk+aHda7AeESDxTgo7GAE=",
+   "thinking": "Both come to 7°C and snowing, so it's a tie. I'll report that plainly and note the tool returned the same temperature, which is only precise to whole degrees, so I can't tell them apart any finer than that.\n\n",
+   "type": "thinking"
+  },
+  {
+   "text": "Right now it's a tie: both Montreal and Oslo are 7°C and snowing. The readings are rounded to whole degrees, so a difference smaller than about a degree wouldn't show up.",
+   "type": "text"
+  }
+ ],
+ "model": "claude-haiku-5-5",
+ "role": "assistant",
+ "stop_reason": "end_turn",
+ "type": "message",
+ "usage": {
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "inference_geo": "global",
+  "input_tokens": 648,
+  "output_tokens": 120,
+  "output_tokens_details": {
+   "thinking_tokens": 55
+  },
+  "service_tier": "standard",
+  "speed": "standard"
+ }
+}

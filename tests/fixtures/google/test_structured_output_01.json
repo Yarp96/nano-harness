@@ -1,0 +1,59 @@
+{
+ "sdkHttpResponse": {
+  "headers": {
+   "x-gemini-service-tier": "standard",
+   "content-type": "application/json; charset=UTF-8",
+   "vary": "Origin, X-Origin, Referer",
+   "content-encoding": "gzip",
+   "date": "Sun, 22 Nov 2026 15:55:19 GMT",
+   "server": "scaffolding on HTTPServer2",
+   "x-xss-protection": "0",
+   "x-frame-options": "SAMEORIGIN",
+   "x-content-type-options": "nosniff",
+   "server-timing": "gfet4t7; dur=3089",
+   "alt-svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+   "transfer-encoding": "chunked"
+  }
+ },
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "{\n  \"vendor\": \"Acme Corp\",\n  \"amount\": 420.50,\n  \"currency\": \"USD\"\n}",
+      "thoughtSignature": "EpwKCpkKAWkUfRPkPGA6wtg5u2YBsR-iZ5rpTQ7PqLhnEcNXwMFLf7rfTUmH2QaLZILbO8hrM2TpbVgkaRl4K_xvse6DXI2tw_aYCegGd2n88xj-aOqvGm25U1Xd_imK54FuCGW82ceQIBAsX4zECTBGHdwicp10_uIBP7ZF6YZf7L8waUvNH6BuMTgpsyc5ujmzexST-Znw35VhRYHYfmKEcaV9TfpVITI1CtG8vfbo-9z0iEFOcrZvLeExkb1tmEsoUuHRDHYwio1M6GF9IXAwfy10VVj6MG6O_NfsY2NXxoyYG4Ze13YTuplmqXV8dvsUzDon_rvxmlq0Y1GM1ThHhpxMFJIsyn_dCLyq1Uo0ge_CRi8cJntG1oCalePo1e5QE0uFY8A5jRJQPNn0Bp5G4Haw5DtLwVbnEQnZepYdYdhO2i2KZEORCKhieYFRImJEg4_z4RYfTKqXyzJ3BcbLzbUHpTPBpHIsUE59qSsL0wunWd13iL0SWPqCIQc5S-gbi2ZNAZSQeq9X8uzErrIWWOo7U7xAtqgK4iW1pEEzjaUXXLnWjjpKZkbPHx7YI0Xzu4pu6CNjOlGST3PuVsu5lIaxM9GacnVBBc_l7vex-AH-S2yzR-ariooGtgJ05sCy7_HLXhJm9w-9s3XgVL6ByqtnxTPqZtYszqZVz5SSCnPr8ZbTWeetXOiq96lxQlcHSgsDmWeTAt5iH42964P_CXlCk8jBkxUJFXRaQZ7-cJ9hWZXWU-Ubpg_0TF6Cfak-2s8BPn_YE-jjT_pBL7KanF12IQPD1rWtW86iI-zI1B3a3iYS_EonU8u8uxj-uw23IHivsHYu5atKYx3dFLtvFtr08FWbd8MMgqWJzfnOaVgn7lALQvmdlOBX1qqT7dqHGFXe6_wIRXRJcm80LX3A4FQbQEL1Cit0XFvEW6UZSh8bn8CSbUSM5jMLO4KNcuSsuuMj-cSlgSx9462jPoLD_GueoI1-Sfd9azxNxTTyixHeOR_saYuKumbjr8cgXpf0zXs5xBUkiH0hnu7yR7Z6JAt3tFCqiMnJFRR_s37S5GxG1uqSRGXHEI9jmQaGd-cNODzp1vF5GZy4i8sv_STKGXiBN5nxPi6Pr_RrBtJUIhYtv7IY-QdI4qmeOM0Dt6-5bw2XCjVtzWTXVnoRbbe-NdDqDSaSXM-UXy5OHQI7epDd-PsnrItRKFrjo44m7z__JCoQgggyvDRnAmHb4OMC4HYeY4jtYDthpEXN7JfxQ37G94DmB8Q8LwUGCN05BbekN3yiyofMDGxqrtaxTDOz7POjNY0dgxIOzACWUlY4OfXu2vYwJZwPIff9wuB2eopn-U3pkc3N1eJud2kxm2DWlCm5l0Ld5w8StIyE9aWY0LSX6es8zhblYQqgviKN4mf95jejW-gspRGe-a5hx3a7iIpbHmt2ozR_ndAk5FLLWQizXc-FCYP52HiVrVDMCM1R26Z0W2n5y5J_vw27KLTK4r-BcjH9fGBzjCYOMLe40nlwyogHw6v3xG3vYLzQIwY_OhHb_6Sg2b7f519b-WD1SOBVtIyzYdj1GMiGTlkcKlPpxIrhdrK5NgWCdSrwpxSvm5s58TpiySpoy5KXTh59EWAqqyjkxSOAGdnAKcUxZe8RWvc1HLKiggKWCDrkUU-H0mqn0aV6G-2lrzryFsGYxWeCIbJBuGCYKKgINCUk4geNfk7vSATWtpALBu5JRBEvLDw8T41C0BdqmfIe"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "modelVersion": "gemini-4-hydrogen",
+ "responseId": "ZBADa_boDZWoxdIPlcbYmQQ",
+ "usageMetadata": {
+  "candidatesTokenCount": 49,
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 49
+   }
+  ],
+  "promptTokenCount": 237,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 237
+   }
+  ],
+  "thoughtsTokenCount": 381,
+  "totalTokenCount": 667
+ },
+ "automaticFunctionCallingHistory": [],
+ "parsed": {
+  "vendor": "Acme Corp",
+  "amount": 420.5,
+  "currency": "USD"
+ }
+}

@@ -217,7 +217,13 @@ See `providers/anthropic.py` for a complete adapter (about 200 lines).
 ```bash
 uv run pytest                                    # unit tests, no network
 uv run --env-file .env pytest -m live            # real APIs, ~2.5 min
+uv run --env-file .env pytest -m live --record   # also re-record fixtures
 ```
+
+`tests/fixtures/` holds real raw responses from each provider (tool calls, reasoning,
+cut-off replies, structured output, images). The unit tests replay them through the
+adapters with no network, so an SDK or API change shows up as a failing unit test
+after re-recording. Which live tests get recorded is set in `tests/live/conftest.py`.
 
 Live tests use the smallest current models by default; override with
 `NH_ANTHROPIC_MODEL`, `NH_OPENAI_MODEL` and `NH_GOOGLE_MODEL`.

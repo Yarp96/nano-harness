@@ -1,0 +1,36 @@
+{
+ "id": "msg_011ChJEp5c21SUYUh2D7AG9h",
+ "content": [
+  {
+   "id": "toolu_01TY1dFqDspWyabkk6XW4tJ1",
+   "caller": {
+    "type": "direct"
+   },
+   "input": {
+    "city": "Oslo"
+   },
+   "name": "get_weather",
+   "type": "tool_use"
+  }
+ ],
+ "model": "claude-haiku-5-5",
+ "role": "assistant",
+ "stop_reason": "tool_use",
+ "type": "message",
+ "usage": {
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "inference_geo": "global",
+  "input_tokens": 388,
+  "output_tokens": 51,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "service_tier": "standard",
+  "speed": "standard"
+ }
+}

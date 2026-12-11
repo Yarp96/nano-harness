@@ -1,0 +1,74 @@
+{
+ "sdkHttpResponse": {
+  "headers": {
+   "x-gemini-service-tier": "standard",
+   "content-type": "application/json; charset=UTF-8",
+   "vary": "Origin, X-Origin, Referer",
+   "content-encoding": "gzip",
+   "date": "Sun, 22 Nov 2026 15:55:09 GMT",
+   "server": "scaffolding on HTTPServer2",
+   "x-xss-protection": "0",
+   "x-frame-options": "SAMEORIGIN",
+   "x-content-type-options": "nosniff",
+   "server-timing": "gfet4t7; dur=2873",
+   "alt-svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+   "transfer-encoding": "chunked"
+  }
+ },
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "Okay, here's my take on those fleeting thoughts:\n\n**Temperature Analysis: Montreal vs. Oslo**\n\nHmm, interesting. Both Montreal and Oslo are reporting 7°C and snowing. Right, so, numerically speaking, they're identical in temperature. No immediate thermal advantage to either location. But wait, is there some hidden nuance here? Perhaps the conversion to Fahrenheit might reveal some hidden fractional precision? We usually get a more granular answer with that scale, so it could be worth checking. Better to be thorough, I suppose, even if 7°C is a nice, round integer. Just to be sure we're not missing a critical distinction. Let's see if Fahrenheit adds anything to the picture.\n\n\n",
+      "thought": true
+     },
+     {
+      "functionCall": {
+       "id": "call_5951856668505886572",
+       "args": {
+        "city": "Montreal",
+        "unit": "f"
+       },
+       "name": "get_weather"
+      },
+      "thoughtSignature": "Eo0ECooEAWkUfROWHYLp2r6x2v6IOKDDtfXug1vo8Omc1tdZ8nSspnZWU-AREld6Pjv1h_GPV2ciy58T2zyHJ0Hz4nA2O5r01r2kAwDRAQz3ZcG5oxjxHvKrNdYS4naxoTfluvXtnKbUArfK6QUaFtc9tFz8ctbhvkmj-lgIJRR5_QKjUd5ZdiXCmPrTmml-QpjV3W5ePK_wEx8jnSGvGgpevsEz4YTLBEBAHY-AyxSyLugobEV3rQ2mbabkT9S-J7kO3hDc01OjgDH48Flupe7DwJQhY67JfePMSlAODLqfduVuWbITVa44D7ZhoAmrvyh4YOYoO4WkhQQDDd77BmwKnIBwDIUm-ZO9OKrL2NrOYbUbSablKSFqjfkhkc3QKY1nJsOyejlBfzNdazwnetC9cGkOCOUxPSw0lj1NcJrKFkEGhEtzKI3oouhcnRvix8Yw67I6NOyx6ZuyoqleM8cA6Xy3gn_9Zfj070BHvOaR-yUA24tlSF06k7pT9LEUCGMpFVk5_ZWRqzQeMhlzWYoMnos8_9MxIYNzVEW4KfuUrZFeRSlfCafSU7xfM_VphTr_kF3-Ol8LzSHrXLqBhrRaHNQinZRSl6hxpHwIizQ4aqRieQk1_CGOXjIMVjcw_hreVkUMYQGz-d4H-GYHc6rdnE7FI2D6_a4CT70OjKk540tNNMhoXXiehWXiC2f1"
+     },
+     {
+      "functionCall": {
+       "id": "call_5951856668505886423",
+       "args": {
+        "city": "Oslo",
+        "unit": "f"
+       },
+       "name": "get_weather"
+      }
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "modelVersion": "gemini-4-hydrogen",
+ "responseId": "WhADa4y3Hq2CytMP97qMyQY",
+ "usageMetadata": {
+  "candidatesTokenCount": 53,
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 53
+   }
+  ],
+  "promptTokenCount": 284,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 284
+   }
+  ],
+  "thoughtsTokenCount": 88,
+  "totalTokenCount": 425
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "id": "msg_011ChJEmR8vu4mSqifvrVtkQ",
+ "content": [
+  {
+   "signature": "CAQS0AUKEAgUGAI4AUIIdGhpbmtpbmcSDHWBtzKFXg4aLccD0hoMNxK5UM71Ci9qZ+7qIjCmYOqlQknr+L9TR/Len5Q0abgpXFLIT3WDKHakRC6LbeWKRpyUK/RA1QJNEZ35YYgq7QRlL6tLJIU6NV1FgwZcWliHdsBeY0qy+PwsLZ0FEDSGzHi/1M0j3KAK5U+FBkybf5a0Ori7bygTjmsBsRJEa3JMIQrXjmBHixBTLG23ly77QVafJJRJxx8DZVqifxjU1RtWadAUhLOnljvswMwY3AY8SAfDAh+fWwH9W+5O66/o9Sfj7FYd+CHxErGkmcJh97Os5Cjf3S/+ROIP3/2tWPTgrDa/+p4FUnu0UQMfg2G6MowivR06vgQW7srBtI1fD87VBHEotczWHI0Xfi/MNVx8uwpfqHDAOwd07yo9c3LMeaq+trXCP6YiLbfbUMfLURezAqmmvwCpVOV9vufjJlblKkIXmY+RKRKBF0NTJeZaWYUX9CJE/0VH0/zFfoEEugLSp5INTWuASwn2voP463kZvw+m9AIPpeTbmTrAMrMUiPoC570tyQWRTGudyLV/0wSukvRbWoxQUbMv952hk511BJmsplEZqniU4Z9Wnw6/99/1L8qlqsJkmHEGoFYwtfmLsUdwvlcZUUERoEOT0Vs7m2NIN/lfv88SQUtGEB+vMEp5SyAT5mybzciVBJirNalvuS/HcEyC7OLLcKJkHzDQV7gjL816ENPQFanfjtvWDnR7s3qS0FIqs5QqFwt24y6a0Vo3ZbxFstV+R3c36BYQmy5bsvCEWHoIYRXATE9Uw7lp123yYIUPQ114a3JoLb4NNzAJwoXwFyhX3zYCyH7DzJbZeIYnMDEbGl4ykygfqikdFDEA2PTK8LkS6JS7PYXXCfte4sbR2Ty/yqy1ktrQdpmE0kwUrLSIGVS4GEDJypNlN/i0VBtPLr6d7eMYAQ==",
+   "thinking": "I need weather for both Montreal and Oslo, and since neither call depends on the other, I can send them together in one batch. No unit was specified, so I'll just leave the default.\n\n",
+   "type": "thinking"
+  },
+  {
+   "id": "toolu_013j2t4XBxZeLfxqekmaypfw",
+   "caller": {
+    "type": "direct"
+   },
+   "input": {
+    "city": "Montreal"
+   },
+   "name": "get_weather",
+   "type": "tool_use"
+  },
+  {
+   "id": "toolu_013r8TFUpodA2CHtCBLWd1kL",
+   "caller": {
+    "type": "direct"
+   },
+   "input": {
+    "city": "Oslo"
+   },
+   "name": "get_weather",
+   "type": "tool_use"
+  }
+ ],
+ "model": "claude-haiku-5-5",
+ "role": "assistant",
+ "stop_reason": "tool_use",
+ "type": "message",
+ "usage": {
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "inference_geo": "global",
+  "input_tokens": 423,
+  "output_tokens": 143,
+  "output_tokens_details": {
+   "thinking_tokens": 43
+  },
+  "service_tier": "standard",
+  "speed": "standard"
+ }
+}

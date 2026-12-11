@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from unittest.mock import AsyncMock, patch
 
@@ -28,7 +27,7 @@ from nano_harness.providers.google import (
     build_request,
     parse_response,
 )
-from nano_harness.tools import Tool, parse_structured
+from nano_harness.tools import Tool
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -272,55 +271,6 @@ def test_build_request_drops_foreign_reasoning_and_signatures():
 # ---------------------------------------------------------------------------
 
 
-def test_parse_response_text():
-    raw = _make_response(parts=[genai_types.Part(text="Hello world")])
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    assert isinstance(resp.message.parts[0], TextPart)
-    assert resp.message.parts[0].text == "Hello world"
-    assert resp.stop_reason == "end_turn"
-
-
-def test_parse_response_function_call():
-    raw = _make_response(
-        parts=[
-            genai_types.Part(
-                function_call=genai_types.FunctionCall(
-                    id="fc_1", name="get_weather", args={"city": "Paris"}
-                )
-            )
-        ]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    tc = resp.message.parts[0]
-    assert isinstance(tc, ToolCall)
-    assert tc.id == "fc_1"
-    assert tc.name == "get_weather"
-    assert tc.arguments == {"city": "Paris"}
-
-
-def test_parse_response_thinking():
-    raw = _make_response(
-        parts=[
-            genai_types.Part(
-                text="Let me reason...",
-                thought=True,
-                thought_signature=b"sig_123",
-            ),
-            genai_types.Part(text="The answer."),
-        ]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 2
-    rp = resp.message.parts[0]
-    assert isinstance(rp, ReasoningPart)
-    assert rp.text == "Let me reason..."
-    assert rp.provider_data["thought"] is True
-    assert rp.provider_data["thought_signature"] == b"sig_123"
-    assert isinstance(resp.message.parts[1], TextPart)
-
-
 def test_parse_response_usage():
     raw = _make_response(
         parts=[genai_types.Part(text="ok")],
@@ -334,45 +284,6 @@ def test_parse_response_usage():
         output_tokens=50,
         cache_read_tokens=20,
     )
-
-
-def test_parse_response_usage_no_cache():
-    raw = _make_response(
-        parts=[genai_types.Part(text="ok")],
-        prompt_tokens=50,
-        candidates_tokens=25,
-    )
-    resp = parse_response(raw)
-    assert resp.usage.cache_read_tokens == 0
-
-
-def test_parse_response_max_tokens():
-    raw = _make_response(
-        parts=[genai_types.Part(text="partial")],
-        finish_reason="MAX_TOKENS",
-    )
-    resp = parse_response(raw)
-    assert resp.stop_reason == "max_tokens"
-
-
-def test_parse_response_structured_output_text():
-    raw = _make_response(
-        parts=[
-            genai_types.Part(
-                text=json.dumps({"name": "Paris", "population": 2161000})
-            )
-        ]
-    )
-    parsed = parse_structured(parse_response(raw).text, City)
-    assert isinstance(parsed, City)
-    assert parsed.name == "Paris"
-    assert parsed.population == 2161000
-
-
-def test_parse_response_raw_preserved():
-    raw = _make_response(parts=[genai_types.Part(text="hi")])
-    resp = parse_response(raw)
-    assert resp.raw is raw
 
 
 def test_parse_response_no_candidates():

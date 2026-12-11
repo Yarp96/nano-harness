@@ -17,7 +17,6 @@ from nano_harness.messages import (
     ReasoningPart,
     Request,
     TextPart,
-    ToolCall,
     ToolResult,
     Usage,
 )
@@ -26,7 +25,7 @@ from nano_harness.providers.anthropic import (
     build_request,
     parse_response,
 )
-from nano_harness.tools import dataclass_to_json_schema, parse_structured, tool
+from nano_harness.tools import dataclass_to_json_schema, tool
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -293,63 +292,6 @@ def test_build_request_thinking_roundtrip():
 # ---------------------------------------------------------------------------
 
 
-def test_parse_response_text():
-    raw = _make_anthropic_message(
-        content=[anthropic.types.TextBlock(type="text", text="Hello world")]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    assert isinstance(resp.message.parts[0], TextPart)
-    assert resp.message.parts[0].text == "Hello world"
-    assert resp.stop_reason == "end_turn"
-
-
-def test_parse_response_tool_use():
-    raw = _make_anthropic_message(
-        content=[
-            anthropic.types.ToolUseBlock(
-                type="tool_use",
-                id="tu_1",
-                name="get_weather",
-                input={"city": "Paris"},
-            )
-        ],
-        stop_reason="tool_use",
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 1
-    tc = resp.message.parts[0]
-    assert isinstance(tc, ToolCall)
-    assert tc.id == "tu_1"
-    assert tc.name == "get_weather"
-    assert tc.arguments == {"city": "Paris"}
-    assert resp.stop_reason == "tool_use"
-
-
-def test_parse_response_thinking():
-    raw = _make_anthropic_message(
-        content=[
-            anthropic.types.ThinkingBlock(
-                type="thinking",
-                thinking="Let me reason about this...",
-                signature="sig_123",
-            ),
-            anthropic.types.TextBlock(type="text", text="The answer."),
-        ]
-    )
-    resp = parse_response(raw)
-    assert len(resp.message.parts) == 2
-    rp = resp.message.parts[0]
-    assert isinstance(rp, ReasoningPart)
-    assert rp.text == "Let me reason about this..."
-    assert rp.provider_data == {
-        "provider": "anthropic",
-        "type": "thinking",
-        "signature": "sig_123",
-    }
-    assert isinstance(resp.message.parts[1], TextPart)
-
-
 def test_parse_response_redacted_thinking():
     raw = _make_anthropic_message(
         content=[
@@ -385,39 +327,6 @@ def test_parse_response_usage():
         cache_read_tokens=20,
         cache_write_tokens=10,
     )
-
-
-def test_parse_response_usage_no_cache():
-    raw = _make_anthropic_message(
-        content=[anthropic.types.TextBlock(type="text", text="ok")],
-        input_tokens=50,
-        output_tokens=25,
-    )
-    resp = parse_response(raw)
-    assert resp.usage.cache_read_tokens == 0
-    assert resp.usage.cache_write_tokens == 0
-
-
-def test_parse_response_structured_output_text():
-    raw = _make_anthropic_message(
-        content=[
-            anthropic.types.TextBlock(
-                type="text", text='{"vendor": "Acme", "amount": 99.5}'
-            )
-        ],
-    )
-    parsed = parse_structured(parse_response(raw).text, Invoice)
-    assert isinstance(parsed, Invoice)
-    assert parsed.vendor == "Acme"
-    assert parsed.amount == 99.5
-
-
-def test_parse_response_raw_preserved():
-    raw = _make_anthropic_message(
-        content=[anthropic.types.TextBlock(type="text", text="hi")]
-    )
-    resp = parse_response(raw)
-    assert resp.raw is raw
 
 
 # ---------------------------------------------------------------------------
