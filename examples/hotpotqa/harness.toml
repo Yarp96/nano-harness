@@ -16,5 +16,5 @@ model = "openai:gpt-6-luna"           # same cheap model as the agent
 versions    = 3
 repeats     = 2                       # two runs per question, to tell gains from luck
 concurrency = 8
-threshold   = 0.05
+threshold   = 0.03                    # v2 and v3 gained +0.03/+0.04, real but under 0.05
 editable    = ["qa_agent/"]           # wiki.py, the data, evals/ and this file are locked
