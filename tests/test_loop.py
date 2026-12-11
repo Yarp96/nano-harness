@@ -1,4 +1,5 @@
 import asyncio
+import io
 from dataclasses import dataclass
 
 import pytest
@@ -7,7 +8,7 @@ from nano_harness import loop, tracing
 from nano_harness.errors import ProviderError, RateLimitError
 from nano_harness.events import Final, LLMEnd, LLMStart
 from nano_harness.loop import Agent, generate
-from nano_harness.messages import Request, Response, ToolCall, Usage
+from nano_harness.messages import ReasoningPart, Request, Response, ToolCall, Usage
 from nano_harness.providers.fake import FakeProvider, make_response
 from nano_harness.tools import tool
 
@@ -564,6 +565,45 @@ async def test_failed_run_error_carries_partial_result():
     assert run_end["stop_reason"] == "error"
     assert run_end["error"] == "server down"
     tracing.set_tracer(None)
+
+
+async def test_trace_holds_the_whole_conversation():
+    tracer = CollectorTracer()
+    tracing.set_tracer(tracer)
+    long_answer = "x" * 500
+    provider = FakeProvider(
+        responses=[
+            make_response(
+                text="Let me add.",
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})],
+                stop_reason="tool_use",
+            ),
+            make_response(text=long_answer),
+        ]
+    )
+    provider.responses[0].message.parts.insert(0, ReasoningPart(text="1 plus 2"))
+    try:
+        await Agent(model=provider, tools=[add], system="Be brief.").run("1+2?")
+    finally:
+        tracing.set_tracer(None)
+
+    by_type: dict[str, list[dict]] = {}
+    for e in tracer.events:
+        by_type.setdefault(e["type"], []).append(e)
+    assert by_type["run_start"][0]["input"] == "1+2?"
+    assert by_type["run_start"][0]["system"] == "Be brief."
+    first, second = by_type["llm_end"]
+    assert (first["text"], first["reasoning"]) == ("Let me add.", "1 plus 2")
+    assert (second["text"], second["reasoning"]) == (long_answer, "")
+    assert by_type["tool_call"][0]["arguments"] == {"a": 1, "b": 2}
+    assert by_type["tool_result"][0]["content"] == "3"
+
+
+def test_pretty_tracer_skips_run_start():
+    out = io.StringIO()
+    pretty = tracing.PrettyTracer(file=out, color=False)
+    pretty.on_event({"type": "run_start", "input": "hi", "system": None})
+    assert out.getvalue() == ""
 
 
 async def test_timeout_carries_partial_result_and_applies_to_chat():

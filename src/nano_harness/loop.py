@@ -26,6 +26,7 @@ from nano_harness.events import (
 )
 from nano_harness.messages import (
     Message,
+    ReasoningPart,
     Request,
     Response,
     RunResult,
@@ -91,6 +92,11 @@ class Agent:
             )
 
         async with span("agent_run"):
+            emit(
+                "run_start",
+                input=messages[-1].text if messages else "",
+                system=self.system,
+            )
             try:
                 for turn in range(1, self.max_turns + 1):
                     yield LLMStart(turn=turn)
@@ -212,6 +218,12 @@ async def generate(
             latency=time.time() - start,
             stop_reason=resp.stop_reason,
             usage=asdict(resp.usage),
+            text=resp.text,
+            reasoning="\n\n".join(
+                p.text
+                for p in resp.message.parts
+                if isinstance(p, ReasoningPart) and p.text
+            ),
         )
     if response_format is not None and resp.parsed is None and not isinstance(
         provider, BaseProvider

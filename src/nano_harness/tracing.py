@@ -154,7 +154,7 @@ class PrettyTracer:
                 f"└─ done · {e['stop_reason']} · {e['turns']} steps"
                 f" · {u['input_tokens']}→{u['output_tokens']} tok"
             )
-        if kind == "llm_start":
+        if kind in ("llm_start", "run_start"):
             return None
         rest = {k: v for k, v in e.items() if k not in ("type", "timestamp", "span_id")}
         return f"{bar}{kind} {_short(rest)}"

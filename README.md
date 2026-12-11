@@ -105,7 +105,7 @@ from nano_harness import tracing
 tracing.set_tracer(tracing.PrettyTracer(), tracing.JSONLTracer("trace.jsonl"))
 ```
 
-`PrettyTracer` prints each run as a tree:
+`PrettyTracer` prints each run as a tree, with lines shortened to fit the terminal:
 
 ```
 chat 3e219ae4 · "weather in montreal and oslo?"
@@ -118,7 +118,9 @@ chat 3e219ae4 · "weather in montreal and oslo?"
 └─ done · end_turn · 2 steps · 419→182 tok
 ```
 
-`JSONLTracer` writes the same events, with full details, one JSON object per line.
+`JSONLTracer` writes the same events, one JSON object per line, with nothing cut: each
+run's input and system prompt, every reply (text and reasoning), and every tool call
+and result.
 Every event inside a chat carries its `chat_id`, so `grep <chat-id> trace.jsonl`
 returns the whole conversation. Group your own work with
 `async with tracing.span("name", **attrs):`.
