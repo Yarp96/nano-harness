@@ -53,6 +53,8 @@ review `git diff boost/<session>/v0 boost/<session>` and merge it, or don't.
 
 [`examples/support/`](examples/support) is a support agent with planted weak spots to
 try it on: `/boost-agent` took it from 0.56 to 0.87 in 3 versions.
+[`examples/hotpotqa/`](examples/hotpotqa) answers HotpotQA questions over a small
+wiki, graded by our own judge and checks, with 20 hidden questions.
 
 ### Evals
 
