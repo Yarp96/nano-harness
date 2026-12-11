@@ -299,6 +299,53 @@ def report_path(config: Config, n: int | None = None) -> Path:
     return path
 
 
+def status(config: Config) -> str:
+    """Where the open session stands, and the next step."""
+    session = _open_session(config.root)
+    if session is None:
+        sessions = _sessions(_main_root(config.root))
+        if not sessions:
+            return "No boost session yet: start one with `nh boost start`"
+        last_session = sessions[-1]
+        return (
+            f"No open boost session. The last one, {last_session.id}, is summarized"
+            f" in {last_session.runs / 'summary.md'}"
+        )
+    last = session.versions[-1]
+    used = len(session.versions) - 1
+    best = session.versions[session.best]
+    if last.status == "pending":
+        next_step = "nh boost decide"
+    elif used >= config.versions:
+        next_step = "nh boost finish (the budget is used)"
+    else:
+        next_step = 'edit the agent in the worktree, then nh boost commit "<message>"'
+    editable = ", ".join(str(session.root / e) for e in config.editable)
+    return "\n".join(
+        [
+            f"boost session {session.id} · branch {session.branch}",
+            f"worktree: {session.worktree}",
+            f"editable: {editable}",
+            f"versions: {used} of {config.versions} used"
+            f" · best v{best.n} ({_score(best.score)})",
+            "",
+            _history(session),
+            "",
+            f"next: {next_step}",
+        ]
+    )
+
+
+def session_config(config: Config) -> Config:
+    """The open session's config (paths in its worktree), else `config` itself."""
+    try:
+        _repo_top(config.root)
+    except ValueError:
+        return config  # not a git repository: no sessions
+    session = _open_session(config.root)
+    return _worktree_config(session) if session is not None else config
+
+
 def uncommitted_files(config: Config) -> list[str]:
     """Changed files in the main folder: they aren't part of a new session."""
     return _changed_files(_repo_top(config.root))

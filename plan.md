@@ -292,7 +292,7 @@ Each has a "done" check; nothing is done without it.
     Commits made with plain git are refused too: `commit` and `decide` need the
     worktree exactly at the expected version, and `finish` checks the branch tip.
   - Open: the agent runs in the same process as the checks and judge, so a version
-    could tamper with scoring in memory or read hidden tasks. Decide in B4 (run the
+    could tamper with scoring in memory or read hidden tasks. Moved to B5 (run the
     agent in a separate process, or sandbox it).
   - `decide` rejects a version whose agent doesn't load without benching it, and
     refuses uncommitted changes. Every version's report ends with the gate's verdict
@@ -309,10 +309,34 @@ Each has a "done" check; nothing is done without it.
   - Not built: `copy` (untracked files for the worktree; not needed for API keys since
     benches run in-process), `patience`. Known limit: a src-layout project installed
     in editable mode may import the main folder's code instead of the worktree's.
-- **B4 — `/boost-agent` + `nh init`.** **Done:** `/boost-agent` on the example runs 3 versions end to
-  end on its own and leaves a branch, tags and a summary.
+- **B4 — `/boost-agent` + `nh init`.** ✅ (2026-12-11)
+  - The skill: `nano_harness/boost/skill/SKILL.md` (ships in the wheel). Agent-neutral:
+    only shell commands and files, so any coding agent that reads skills can run it.
+    Rules (editable paths only, no eval-specific code, no tampering, commit only
+    through `nh`, no dependencies, one idea per version), setup, the round loop,
+    finish, and what to do when something fails.
+  - `nh init [folder] [--agent path]`: starter `harness.toml` and `evals/`, never
+    overwriting the user's files; `.nh/` ignored (unless git already ignores it); the
+    skill installed or updated at the repository top (`.claude/skills/boost-agent/`).
+  - `nh check`: the agent loads, its model resolves, its tools are valid (names,
+    descriptions, schemas). Checks the open session's worktree copy.
+  - `nh boost status`: the session, worktree, editable paths, budget used, history,
+    and the next step, so an agent can resume a session.
+  - Done check, run in this repo with Claude Code following the installed skill (no
+    stops between versions): v0 0.56 → v1 0.76 rejected (FAQ search fixed, but
+    without the date the agent stopped refunding eligible orders) → v2 0.87 kept (the
+    same fix plus today's date) → v3 1.00 rejected (loose order ids). Left the branch,
+    tags v0–v3 and summary.md.
+  - Found: the gate can't keep a clean fix of few tasks. v3 fixed 3 of 16 tasks and
+    made none worse, but a resample without those 3 tasks (about 4% of resamples)
+    has a gain of exactly 0, so the interval's lower bound is 0 and the noise rule
+    fails. With 16 tasks × 1 run, a version must fix at least 4 tasks. Decide: see
+    open questions.
+  - The separate-process question (below, B3) moves to B5 with holdout: both are
+    about keeping the evals out of the agent's reach.
 - **B5 — Polish.** README, cost limits, holdout (`holdout = 0.3`, and hiding hidden
-  tasks from `nh bench`'s terminal output), `nh init` starter text.
+  tasks from `nh bench`'s terminal output), agent isolation (see open questions),
+  `nh init` starter text, `patience`.
 
 **Later:** per-task setup/teardown for tools with side effects, a plain `run()` agent
 contract, cookbooks (`nh init --template ...`), trying several candidates in parallel,
@@ -353,6 +377,14 @@ submissions.
   code-writing agents), BFCL v3 multi-turn (state-based, scripted dialogues).
 
 ## Open questions
+
+- **Gate on small eval sets (found in B4):** the noise rule needs the bootstrap
+  interval strictly above 0, which a clean fix of few tasks can't reach (16 tasks:
+  at least 4 fixed). Options: accept a lower bound of exactly 0 when no task got
+  worse; a different test for "nothing got worse + gain ≥ threshold"; or keep it
+  strict and recommend more tasks (more repeats don't help here).
+- **Agent isolation (B5):** the agent runs in the `nh` process; a version could
+  tamper with scoring in memory or read the eval files.
 
 - **Cost limits:** USD needs per-model prices (the runtime only counts tokens). Options:
   prices in `harness.toml`, a built-in price table, or a token budget instead.

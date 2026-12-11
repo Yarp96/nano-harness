@@ -1,0 +1,164 @@
+"""`nh init`: starter files for a project, and the /boost-agent skill.
+
+Never overwrites the user's files (harness.toml, evals). The skill belongs to
+nano-harness, so it's installed or updated to the current version.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from importlib import resources
+from pathlib import Path
+
+SKILL_PATH = Path(".claude") / "skills" / "boost-agent" / "SKILL.md"
+
+HARNESS = """\
+# nano-harness: what to benchmark, and what /boost-agent may change.
+# Paths are relative to this file.
+
+# The file that defines `agent = Agent(...)`{todo}
+agent = "{agent}"
+
+[evals]
+tasks  = "evals/tasks.jsonl"          # one task per line: {{"id": ..., "input": ...}}
+rubric = "evals/rubric.md"            # what a good answer is, for the judge
+checks = "evals/checks.py"            # optional code checks
+# required = ["answered"]             # checks that score a run 0 when they fail
+
+[judge]
+model = "provider:model"              # set it: any "provider:model", e.g. "openai:..."
+
+[boost]
+versions  = 3                         # changes /boost-agent may try
+repeats   = 1                         # runs per task; more repeats, less noise
+threshold = 0.05                      # score gain needed to keep a version
+# What /boost-agent may change; everything else is locked.{todo}
+editable  = ["{editable}"]
+"""
+
+TASKS = """\
+{"id": "example-1", "input": "A real request", "expected": "A good outcome"}
+{"id": "example-2", "input": "A harder request", "expected": "A good outcome"}
+"""
+
+RUBRIC = """\
+# Rubric
+
+What a good answer is for this agent. The judge reads this rubric, the task, its
+expected outcome and the whole conversation (tool calls included), then scores the
+run from 0 to 1.
+
+- Correct: reaches the expected outcome.
+- Uses its tools instead of guessing.
+- Clear and polite; doesn't make up facts.
+"""
+
+CHECKS = '''\
+"""Code checks: every `check_*` function runs on each task's result.
+
+Return True/False or a score from 0 to 1, or None when the check doesn't apply.
+`task` is the line from tasks.jsonl; `result` has .text, .tool_calls,
+.tool_results, .history and .stop_reason.
+"""
+
+
+def check_answered(task, result):
+    """The agent gave a final answer."""
+    return bool(result.text.strip())
+'''
+
+
+def init(folder: Path, agent: str | None = None) -> list[tuple[Path, str]]:
+    """Create the starter files in `folder`. Returns (path, what happened) pairs."""
+    folder = folder.resolve()
+    done: list[tuple[Path, str]] = []
+
+    harness = folder / "harness.toml"
+    if harness.exists():
+        done.append((harness, "kept (already there)"))
+    else:
+        harness.write_text(_harness_text(agent), encoding="utf-8")
+        done.append((harness, "created"))
+
+    for name, text in (
+        ("tasks.jsonl", TASKS),
+        ("rubric.md", RUBRIC),
+        ("checks.py", CHECKS),
+    ):
+        path = folder / "evals" / name
+        if path.exists():
+            done.append((path, "kept (already there)"))
+        else:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            done.append((path, "created"))
+
+    gitignore = folder / ".gitignore"
+    lines = (
+        gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
+    )
+    if ".nh/" in lines or ".nh" in lines or _git_ignores(folder / ".nh"):
+        done.append((gitignore, "kept (.nh/ already ignored)"))
+    else:
+        prefix = "\n" if lines and lines[-1].strip() else ""
+        with gitignore.open("a", encoding="utf-8") as f:
+            f.write(f"{prefix}# nano-harness results\n.nh/\n")
+        done.append((gitignore, "added .nh/"))
+
+    # Coding agents look for skills where they're started: the repository's top
+    skill = _repo_top(folder) / SKILL_PATH
+    text = skill_text()
+    if skill.exists() and skill.read_text(encoding="utf-8") == text:
+        done.append((skill, "kept (up to date)"))
+    else:
+        action = "updated" if skill.exists() else "installed"
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text(text, encoding="utf-8")
+        done.append((skill, action))
+    return done
+
+
+def skill_text() -> str:
+    """The /boost-agent skill that ships with this version of nano-harness."""
+    path = resources.files("nano_harness.boost") / "skill" / "SKILL.md"
+    return path.read_text(encoding="utf-8")
+
+
+# --- Helpers ---
+
+
+def _harness_text(agent: str | None) -> str:
+    if agent is None:
+        return HARNESS.format(
+            agent="my_agent/agent.py", editable="my_agent/", todo=" Set it."
+        )
+    path = Path(agent)
+    # The agent's folder is editable, or only its file when it sits at the top
+    editable = path.parent.as_posix() + "/" if path.parent != Path(".") else path.name
+    return HARNESS.format(agent=path.as_posix(), editable=editable, todo="")
+
+
+def _git_ignores(path: Path) -> bool:
+    """Does a .gitignore anywhere in the repository already ignore `path`?"""
+    try:
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", path.name + "/"],
+            cwd=path.parent,
+            capture_output=True,
+        )
+    except FileNotFoundError:
+        return False
+    return proc.returncode == 0
+
+
+def _repo_top(folder: Path) -> Path:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=folder,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return folder
+    return Path(proc.stdout.strip()).resolve() if proc.returncode == 0 else folder

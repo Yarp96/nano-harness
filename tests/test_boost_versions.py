@@ -91,6 +91,8 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     repo, config_path, package = make_repo(tmp_path)
     config = load_config(config_path)
     runs = config.root / ".nh" / "runs" / "s1"
+    assert versions.status(config).startswith("No boost session yet")
+    assert versions.session_config(config).root == config.root
 
     session, result = await versions.start(config, "s1")
     worktree = (tmp_path / "repo.boost-s1").resolve()
@@ -126,6 +128,10 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     # v1: a real fix is kept
     v1 = versions.commit(config, "Answer the question")
     assert git(repo, "rev-parse", "boost/s1/v1") == v1.commit
+    status = versions.status(config)
+    assert "versions: 1 of 3 used · best v0 (0.00)" in status
+    assert status.endswith("next: nh boost decide")
+    assert versions.session_config(config).root == worktree / "proj"  # nh check
     with pytest.raises(ValueError, match="v1 isn't decided yet"):
         versions.commit(config, "Too soon")
     (worktree / "proj" / "evals" / "checks.py").write_text(
@@ -166,6 +172,9 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     agent_file.write_text(AGENT.format(right=True) + "# again\n")
     with pytest.raises(ValueError, match="All 3 versions of the budget are used"):
         versions.commit(config, "One more")
+    assert versions.status(config).endswith(
+        "next: nh boost finish (the budget is used)"
+    )
     git(worktree, "checkout", "--", f"proj/{package}/agent.py")
 
     assert versions.report_path(config) == runs / "v3" / "report.md"
@@ -187,6 +196,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert "Merge: `git merge boost/s1`" in summary
     assert not worktree.exists()
     assert git(repo, "rev-parse", "boost/s1") == v1.commit  # the branch stays
+    assert versions.status(config).startswith("No open boost session. The last one, s1")
     with pytest.raises(ValueError, match="No open boost session"):
         versions.commit(config, "After the end")
 

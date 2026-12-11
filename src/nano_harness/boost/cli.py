@@ -1,4 +1,4 @@
-"""The `nh` command line: bench, compare, report, and boost sessions."""
+"""The `nh` command line: init, check, bench, compare, report, and boost sessions."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import Path
 
 from nano_harness import providers
-from nano_harness.boost import versions
+from nano_harness.boost import starter, versions
+from nano_harness.boost.check import check_agent
 from nano_harness.boost.config import CONFIG_FILE, load_config
 from nano_harness.boost.gate import compare, format_comparison, load_runs
 from nano_harness.boost.runner import BenchResult, RunRecord, bench
@@ -26,6 +27,18 @@ def main(argv: list[str] | None = None) -> int:
     config.add_argument(
         "-c", "--config", default=CONFIG_FILE, help="path to harness.toml"
     )
+
+    i = commands.add_parser(
+        "init", help="starter harness.toml and evals, and install /boost-agent"
+    )
+    i.add_argument("folder", nargs="?", default=".", help="the project (default: .)")
+    i.add_argument("--agent", help="the file that defines `agent`, e.g. bot/agent.py")
+    i.set_defaults(run=_init)
+
+    k = commands.add_parser(
+        "check", parents=[config], help="does the agent load, are its tools valid?"
+    )
+    k.set_defaults(run=_check)
 
     b = commands.add_parser(
         "bench", parents=[config], help="run the evals and score the agent"
@@ -61,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     s.add_argument("--name", help="session name (default: the date and time)")
     s.set_defaults(run=_boost_start)
+    t = steps.add_parser(
+        "status", parents=[config], help="where the session stands, and what's next"
+    )
+    t.set_defaults(run=_boost_status)
     m = steps.add_parser(
         "commit", parents=[config], help="commit the worktree's changes as a version"
     )
@@ -89,6 +106,34 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # --- Commands ---
+
+
+def _init(args: argparse.Namespace) -> int:
+    for path, action in starter.init(Path(args.folder), agent=args.agent):
+        print(f"  {action:<28} {path}")
+    print(
+        "\nnext:"
+        "\n  1. harness.toml: set the agent, the judge model and what's editable"
+        "\n  2. evals/: write real tasks, the rubric, and checks if you like"
+        "\n  3. nh check, then nh bench to see the baseline"
+        "\n  4. commit, then run /boost-agent in your coding agent"
+    )
+    return 0
+
+
+async def _check(args: argparse.Namespace) -> int:
+    """Exit code 0: fine, 1: problems found."""
+    config = versions.session_config(load_config(args.config))
+    print(f"checking {config.root / config.agent}")
+    try:
+        problems = check_agent(config)
+    finally:
+        await providers.aclose()
+    for problem in problems:
+        print(f"  ✗ {problem}")
+    if not problems:
+        print("  ✓ the agent loads and its tools are valid")
+    return 1 if problems else 0
 
 
 async def _bench(args: argparse.Namespace) -> int:
@@ -154,6 +199,11 @@ async def _boost_start(args: argparse.Namespace) -> int:
         f"\n\nnext: edit {editable}"
         '\nthen: nh boost commit "<what changed and why>"'
     )
+    return 0
+
+
+def _boost_status(args: argparse.Namespace) -> int:
+    print(versions.status(load_config(args.config)))
     return 0
 
 
