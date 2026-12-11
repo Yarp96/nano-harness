@@ -7,10 +7,10 @@ import uuid
 import pytest
 
 from nano_harness import providers
-from nano_harness.boost.check import check_agent
-from nano_harness.boost.cli import main
-from nano_harness.boost.config import load_config
-from nano_harness.boost.starter import SKILL_PATH, init, skill_text
+from nano_harness.cli import main
+from nano_harness.evals.check import check_agent
+from nano_harness.evals.config import load_config
+from nano_harness.optimize.starter import SKILL_PATH, init, skill_text
 
 AGENT = """
 from nano_harness import Agent, tool
@@ -104,7 +104,7 @@ def test_init_installs_the_skill_at_the_repository_top(tmp_path):
 def test_skill_has_its_name_and_description():
     text = skill_text()
     assert text.startswith("---\nname: boost-agent\ndescription: ")
-    assert "nh boost commit" in text and "nh boost decide" in text
+    assert "nh boost start" in text and "nh boost decide" in text
 
 
 def test_cli_init(tmp_path, capsys):

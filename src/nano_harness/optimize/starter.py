@@ -123,7 +123,7 @@ def init(folder: Path, agent: str | None = None) -> list[tuple[Path, str]]:
 
 def skill_text() -> str:
     """The /boost-agent skill that ships with this version of nano-harness."""
-    path = resources.files("nano_harness.boost") / "skill" / "SKILL.md"
+    path = resources.files("nano_harness.optimize") / "skill" / "SKILL.md"
     return path.read_text(encoding="utf-8")
 
 

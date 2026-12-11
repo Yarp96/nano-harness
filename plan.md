@@ -209,8 +209,9 @@ what scores better."* Each round:
 2. Form 1–3 hypotheses about why tasks fail.
 3. Make focused changes inside `editable` paths only.
 4. `nh check` — the agent loads, tool schemas are valid, the user's tool tests pass.
-5. `nh boost commit "<hypothesis>"` — rejects edits to locked paths, commits, tags.
-6. `nh boost decide` — benchmarks, runs the gate, keeps or reverts.
+5. Commit in the worktree with plain git; the message says the hypothesis.
+6. `nh boost decide` — rejects edits to locked paths, tags the version, benchmarks,
+   runs the gate, keeps or reverts.
 7. Repeat until `versions`, `patience` or `max_cost` is reached.
 
 Rules in the skill: never edit evals or config; no new dependencies unless allowed; one
@@ -228,24 +229,29 @@ what worked, and the final diff against the baseline.
 | `nh compare A B` | the gate between two versions |
 | `nh report [vN]` | print a version's report |
 | `nh boost start` | branch + worktree, baseline benchmark (`v0`) |
-| `nh boost commit "msg"` | locked-path check, commit, tag |
-| `nh boost decide` | bench + compare + keep or revert |
+| `nh boost decide` | locked-path check, tag, bench + compare + keep or revert |
 | `nh boost finish` | summary; optionally remove the worktree |
 
 ## Code layout (this repo)
 
 ```
 src/nano_harness/          # runtime library — unchanged
-  boost/
+  evals/                   # measure an agent
     config.py              # harness.toml
     tasks.py               # load tasks and checks
+    adapter.py             # external benchmarks
     runner.py              # run tasks × repeats, capture traces and usage
     judge.py               # rubric judge + checks → scores
     gate.py                # paired comparison, bootstrap
     report.py              # report.md
-    versions.py            # worktree, commits, tags, locked paths
-    cli.py                 # `nh` entry point
-  boost/skill/SKILL.md     # copied into the user's project by `nh init`
+    check.py               # `nh check`
+  optimize/                # improve it
+    versions.py            # start, decide, finish: worktree, tags, locked paths
+    session.py             # session.json, budget, history table
+    git.py                 # git commands
+    starter.py             # `nh init`
+    skill/SKILL.md         # copied into the user's project by `nh init`
+  cli.py                   # `nh` entry point
 examples/support/          # example agent + evals used to test the whole loop
 ```
 
@@ -321,7 +327,7 @@ Each has a "done" check; nothing is done without it.
     benches run in-process), `patience`. Known limit: a src-layout project installed
     in editable mode may import the main folder's code instead of the worktree's.
 - **B4 — `/boost-agent` + `nh init`.** ✅ (2026-12-11)
-  - The skill: `nano_harness/boost/skill/SKILL.md` (ships in the wheel). Agent-neutral:
+  - The skill: `nano_harness/optimize/skill/SKILL.md` (ships in the wheel). Agent-neutral:
     only shell commands and files, so any coding agent that reads skills can run it.
     Rules (editable paths only, no eval-specific code, no tampering, commit only
     through `nh`, no dependencies, one idea per version), setup, the round loop,

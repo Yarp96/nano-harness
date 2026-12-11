@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-nh = "nano_harness.boost.cli:main"
+nh = "nano_harness.cli:main"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=1.0"]

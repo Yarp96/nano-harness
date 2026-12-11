@@ -91,7 +91,7 @@ kept when all three hold:
 |---|---|---|
 | `agent` | | the file that defines `agent = Agent(...)` (`file.py:name` for another name) |
 | `[evals]` `tasks`, `rubric`, `checks`, `holdout` | | the eval files; a rubric needs `[judge] model` |
-| `[evals]` `adapter` | | instead of the eval files: a module that lists, runs and scores tasks, e.g. an external benchmark (see `nano_harness/boost/adapter.py` and [`examples/tau2/`](examples/tau2)) |
+| `[evals]` `adapter` | | instead of the eval files: a module that lists, runs and scores tasks, e.g. an external benchmark (see `nano_harness/evals/adapter.py` and [`examples/tau2/`](examples/tau2)) |
 | `[evals]` `required` | `[]` | checks that score a run 0 when they fail |
 | `[evals]` `timeout` | 300 | seconds one run may take |
 | `[judge]` `model` | | any `"provider:model"` |
@@ -113,7 +113,7 @@ kept when all three hold:
 | `nh check` | the agent loads and its tools are valid |
 | `nh bench` | runs the evals: `results.json`, `report.md` and `traces.jsonl` in `.nh/bench/` |
 | `nh compare A B` | the gate between two benches |
-| `nh boost start` / `status` / `commit` / `decide` / `finish` | a session, step by step (what `/boost-agent` runs) |
+| `nh boost start` / `status` / `decide` / `finish` | a session, step by step (what `/boost-agent` runs) |
 | `nh report [vN]` | a version's report |
 
 ## Quick start
@@ -333,8 +333,10 @@ Live tests use the smallest current models by default; override with
 src/nano_harness/
   messages.py  errors.py  events.py  tools.py  tracing.py  loop.py  chat.py
   providers/   base.py  anthropic.py  openai.py  google.py  fake.py
-  boost/       the nh command: config.py  tasks.py  runner.py  judge.py  report.py
-               gate.py  versions.py  check.py  starter.py  cli.py  skill/SKILL.md
+  evals/       measure an agent: config.py  tasks.py  adapter.py  judge.py  runner.py
+               report.py  gate.py  check.py
+  optimize/    improve it: versions.py  session.py  git.py  starter.py  skill/SKILL.md
+  cli.py       the nh command
 examples/support/   an agent with evals, to try /boost-agent on
 ```
 

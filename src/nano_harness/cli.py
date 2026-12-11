@@ -12,12 +12,12 @@ from datetime import datetime
 from pathlib import Path
 
 from nano_harness import providers
-from nano_harness.boost import starter, versions
-from nano_harness.boost.check import check_agent
-from nano_harness.boost.config import CONFIG_FILE, load_config
-from nano_harness.boost.gate import compare, format_comparison, load_runs
-from nano_harness.boost.runner import BenchResult, RunRecord, bench
 from nano_harness.errors import AuthError
+from nano_harness.evals.check import check_agent
+from nano_harness.evals.config import CONFIG_FILE, load_config
+from nano_harness.evals.gate import compare, format_comparison, load_runs
+from nano_harness.evals.runner import BenchResult, RunRecord, bench
+from nano_harness.optimize import starter, versions
 
 MIN_HIDDEN = 5  # fewer hidden tasks than this: their check means little
 
@@ -83,11 +83,6 @@ def main(argv: list[str] | None = None) -> int:
         "status", parents=[config], help="where the session stands, and what's next"
     )
     t.set_defaults(run=_boost_status)
-    m = steps.add_parser(
-        "commit", parents=[config], help="commit the worktree's changes as a version"
-    )
-    m.add_argument("message", help="what changed and why")
-    m.set_defaults(run=_boost_commit)
     d = steps.add_parser(
         "decide", parents=[config], help="bench the new version; keep it if better"
     )
@@ -208,20 +203,13 @@ async def _boost_start(args: argparse.Namespace) -> int:
         f"\nboost session {session.id}: branch {session.branch}, baseline v0"
         f"\nworktree: {session.worktree}"
         f"\n\nnext: edit {editable}"
-        '\nthen: nh boost commit "<what changed and why>"'
+        "\nthen: commit it in the worktree (git add -A, git commit) and nh boost decide"
     )
     return 0
 
 
 def _boost_status(args: argparse.Namespace) -> int:
     print(versions.status(load_config(args.config)))
-    return 0
-
-
-def _boost_commit(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
-    version = versions.commit(config, args.message)
-    print(f"committed v{version.n} ({version.commit[:8]})\nnext: nh boost decide")
     return 0
 
 

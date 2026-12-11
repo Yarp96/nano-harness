@@ -2,11 +2,12 @@
 
 A session works on the branch `boost/<session>`, checked out in a worktree next to the
 project (`../<repo>.boost-<session>/`), so the main folder stays free. Every version
-is a commit tagged `boost/<session>/vN`; v0 is the starting point.
+is tagged `boost/<session>/vN`; v0 is the starting point.
 
 - `start`: branch, worktree and tag v0, then a baseline bench.
-- `commit`: refuses changes outside the `editable` paths, then commits and tags.
-- `decide`: benches the new version and runs the gate against the best one so far.
+- The coding agent edits the agent in the worktree and commits with plain git.
+- `decide`: takes the commits since the best version as the next version, refuses
+  them if they touch locked paths, benches it and runs the gate against the best one.
   Kept: the branch stays. Rejected: the branch moves back to the best version, and
   the rejected commit stays reachable by its tag.
 - `finish`: writes summary.md and closes the session; can remove the worktree.
@@ -18,57 +19,40 @@ keeps them. Benches run in this process, on the worktree's copy of the agent.
 from __future__ import annotations
 
 import contextlib
-import json
 import re
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from nano_harness.boost.config import CONFIG_FILE, Config, load_agent, load_config
-from nano_harness.boost.gate import Comparison, compare, format_comparison, load_runs
-from nano_harness.boost.runner import BenchResult, CheckError, RunRecord, bench
 from nano_harness.errors import AuthError
-
-RUNS_DIR = Path(".nh") / "runs"
-SESSION_FILE = "session.json"
+from nano_harness.evals.config import CONFIG_FILE, Config, load_agent, load_config
+from nano_harness.evals.gate import Comparison, compare, format_comparison, load_runs
+from nano_harness.evals.runner import BenchResult, CheckError, RunRecord, bench
+from nano_harness.optimize.git import (
+    changed_files,
+    git,
+    is_bytecode,
+    main_root,
+    repo_top,
+)
+from nano_harness.optimize.session import (
+    RUNS_DIR,
+    Session,
+    Version,
+    all_sessions,
+    history,
+    now,
+    open_session,
+    require_open,
+    save,
+    score_text,
+    why_stop,
+)
 
 OnRun = Callable[[RunRecord], None]
-
-
-@dataclass
-class Version:
-    n: int
-    commit: str
-    message: str  # what changed and why
-    status: str  # "baseline", "pending" (not decided yet), "kept" or "rejected"
-    score: float | None = None
-    error: str | None = None  # why it couldn't be benched (e.g. the agent didn't load)
-    tokens: int = 0  # used to bench it (agent + judge, confirmation runs included)
-
-
-@dataclass
-class Session:
-    id: str
-    branch: str
-    worktree: Path  # the worktree's top folder
-    harness: str  # harness.toml's folder, relative to the repository top ("." if same)
-    runs: Path  # the main project's .nh/runs/<id>/
-    started: str
-    finished: str | None = None
-    best: int = 0  # the best version so far
-    versions: list[Version] = field(default_factory=list)
-
-    @property
-    def root(self) -> Path:
-        """The harness.toml folder inside the worktree."""
-        return self.worktree / self.harness
-
-    def tag(self, n: int) -> str:
-        return f"{self.branch}/v{n}"
 
 
 @dataclass
@@ -84,12 +68,12 @@ async def start(
 ) -> tuple[Session, BenchResult]:
     """Create the branch, the worktree and tag v0, then bench the baseline."""
     _check_editable(config)
-    if _main_root(config.root) != config.root:
+    if main_root(config.root) != config.root:
         raise ValueError("Start a boost session from the main project, not a worktree")
-    open_session = _open_session(config.root)
-    if open_session is not None:
+    already_open = open_session(config.root)
+    if already_open is not None:
         raise ValueError(
-            f"Boost session {open_session.id} is still open: finish it first"
+            f"Boost session {already_open.id} is still open: finish it first"
             " (nh boost finish)"
         )
     session_id = name or datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -99,16 +83,16 @@ async def start(
     if runs.exists():
         raise ValueError(f"A boost session named {session_id} already exists")
 
-    top = _repo_top(config.root)
+    top = repo_top(config.root)
     branch = f"boost/{session_id}"
     worktree = top.parent / f"{top.name}.boost-{session_id}"
     undo: list[tuple[str, ...]] = []  # git commands undoing what's done so far
     try:
-        _git(top, "worktree", "add", "-q", "-b", branch, str(worktree), "HEAD")
+        git(top, "worktree", "add", "-q", "-b", branch, str(worktree), "HEAD")
         undo.append(("branch", "-D", branch))
         undo.append(("worktree", "remove", "--force", str(worktree)))
-        commit = _git(worktree, "rev-parse", "HEAD").strip()
-        _git(top, "tag", f"{branch}/v0", commit)
+        commit = git(worktree, "rev-parse", "HEAD").strip()
+        git(top, "tag", f"{branch}/v0", commit)
         undo.append(("tag", "-d", f"{branch}/v0"))
         session = Session(
             id=session_id,
@@ -116,10 +100,10 @@ async def start(
             worktree=worktree,
             harness=config.root.relative_to(top).as_posix(),
             runs=runs,
-            started=_now(),
+            started=now(),
             versions=[Version(0, commit, "baseline", "baseline")],
         )
-        _save(session)
+        save(session)
         if not (session.root / CONFIG_FILE).is_file():
             raise ValueError(
                 f"{CONFIG_FILE} isn't committed, and the worktree only gets committed"
@@ -129,66 +113,32 @@ async def start(
     except BaseException:  # no baseline, no session: undo what this start did
         for args in reversed(undo):
             with contextlib.suppress(ValueError):
-                _git(top, *args)
+                git(top, *args)
         shutil.rmtree(runs, ignore_errors=True)
         raise
     session.versions[0].score = result.score
     session.versions[0].tokens = _tokens(result)
-    _save(session)
-    _append(result.out_dir / "report.md", _history(session))
+    save(session)
+    _append(result.out_dir / "report.md", history(session))
     return session, result
 
 
-def commit(config: Config, message: str) -> Version:
-    """Commit the worktree's changes as the next version, and tag it.
-
-    Refuses changes outside the `editable` paths, an empty message, a new version
-    while the last one isn't decided, and going over the `versions` budget.
-    """
-    _check_editable(config)
-    session = _require_open(config)
-    last = session.versions[-1]
-    if last.status == "pending":
-        raise ValueError(f"v{last.n} isn't decided yet: run `nh boost decide` first")
-    stop = _why_stop(session, config)
-    if stop is not None:
-        raise ValueError(f"{stop[0].upper()}{stop[1:]}: run `nh boost finish`")
-    if not message.strip():
-        raise ValueError('Say what changed and why: nh boost commit "<message>"')
-    _check_head(session, session.versions[session.best])
-    changed = _changed_files(session.worktree)
-    if not changed:
-        raise ValueError(f"Nothing to commit: edit the agent in {session.root} first")
-    locked = [p for p in changed if not _is_editable(p, session.harness, config)]
-    if locked:
-        raise ValueError(
-            f"Only {', '.join(config.editable)} may change; these files are locked:\n  "
-            + "\n  ".join(locked)
-            + f'\nUndo them, e.g. git -C "{session.worktree}" checkout -- <file>'
-        )
-    _git(session.worktree, "add", "-A", "--", *changed)
-    _git(session.worktree, "commit", "-q", "-m", message.strip())
-    sha = _git(session.worktree, "rev-parse", "HEAD").strip()
-    version = Version(len(session.versions), sha, message.strip(), "pending")
-    _git(session.worktree, "tag", session.tag(version.n), sha)
-    session.versions.append(version)
-    _save(session)
-    return version
-
-
 async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
-    """Bench the newest version and keep it only if the gate says it's better than
-    the best so far; otherwise move the branch back to the best version."""
-    session = _require_open(config)
-    version = session.versions[-1]
-    if version.status != "pending":
-        raise ValueError("Nothing to decide: commit a version first (nh boost commit)")
-    _check_head(session, version)
-    if _changed_files(session.worktree):
+    """Take the commits made since the best version as the next version, bench it,
+    and keep it only if the gate says it's better than the best so far; otherwise
+    move the branch back to the best version."""
+    session = require_open(config)
+    if changed_files(session.worktree):
         raise ValueError(
-            f"The worktree has changes that aren't in v{version.n}: undo them"
-            f' (git -C "{session.worktree}" stash), then decide'
+            f"The worktree has uncommitted changes: commit them (git -C"
+            f' "{session.worktree}" add -A, then commit) or undo them, then decide'
         )
+    last = session.versions[-1]
+    if last.status == "pending":  # an earlier decide stopped on a setup problem
+        version = last
+        _check_head(session, version)
+    else:
+        version = _new_version(session, config)
     out = session.runs / f"v{version.n}"
     worktree_config = _worktree_config(session)
     try:
@@ -240,7 +190,7 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
     if comparison.keep:
         version.status = "kept"
         session.best = version.n
-        _save(session)
+        save(session)
         outcome = f"Kept: v{version.n} is the new best."
     else:
         _reject(session, version)
@@ -252,29 +202,29 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
         out / "report.md",
         f"## Versus v{best_before}, the best so far\n\n"
         f"```text\n{format_comparison(comparison)}\n```\n\n{outcome}",
-        _history(session),
+        history(session),
     )
     return Decision(version, session.versions[session.best], comparison, result)
 
 
 def finish(config: Config, remove_worktree: bool = False) -> Path:
     """Write summary.md and close the session. Returns the summary's path."""
-    session = _require_open(config)
+    session = require_open(config)
     last = session.versions[-1]
     if last.status == "pending":
         raise ValueError(f"v{last.n} isn't decided yet: run `nh boost decide` first")
-    if remove_worktree and _changed_files(session.worktree):
+    if remove_worktree and changed_files(session.worktree):
         raise ValueError(
             f"The worktree has uncommitted changes that removing it would lose: undo"
             f' them (git -C "{session.worktree}" stash) or keep the worktree'
         )
     # Git commands run from the main checkout: git can't remove a worktree from inside
-    top = _repo_top(_main_root(config.root))
+    top = repo_top(main_root(config.root))
     best = session.versions[session.best]
-    if _git(top, "rev-parse", session.branch).strip() != best.commit:
+    if git(top, "rev-parse", session.branch).strip() != best.commit:
         raise ValueError(
-            f"The branch {session.branch} has commits that didn't go through"
-            f" `nh boost commit`: move it back to v{best.n} before finishing"
+            f"The branch {session.branch} has commits that weren't decided: decide"
+            f" them (nh boost decide) or move it back to v{best.n}"
             f' (git -C "{session.worktree}" reset --hard {session.tag(best.n)})'
         )
     baseline = session.versions[0]
@@ -284,17 +234,17 @@ def finish(config: Config, remove_worktree: bool = False) -> Path:
     lines = [
         f"# Boost session {session.id}",
         "",
-        f"**v0 {_score(baseline.score)} → v{best.n} {_score(best.score)}**"
+        f"**v0 {score_text(baseline.score)} → v{best.n} {score_text(best.score)}**"
         f" · {tried} {'version' if tried == 1 else 'versions'} tried, {kept} kept"
         f" · {tokens:,} tokens",
         "",
-        _history(session),
+        history(session),
         "",
     ]
     if best.n == 0:
         lines.append("No version beat the baseline; the branch is unchanged.")
     else:
-        stat = _git(top, "diff", "--stat", session.tag(0), session.tag(best.n))
+        stat = git(top, "diff", "--stat", session.tag(0), session.tag(best.n))
         lines += [
             f"## Changes from v0 to v{best.n}",
             "",
@@ -305,16 +255,16 @@ def finish(config: Config, remove_worktree: bool = False) -> Path:
         ]
     path = session.runs / "summary.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    session.finished = _now()
-    _save(session)
+    session.finished = now()
+    save(session)
     if remove_worktree:  # --force: only caches like __pycache__ are left in it
-        _git(top, "worktree", "remove", "--force", str(session.worktree))
+        git(top, "worktree", "remove", "--force", str(session.worktree))
     return path
 
 
 def report_path(config: Config, n: int | None = None) -> Path:
     """A version's report.md, from the open session or else the latest one."""
-    sessions = _sessions(_main_root(config.root))
+    sessions = all_sessions(config.root)
     if not sessions:
         raise ValueError("No boost session yet: start one with `nh boost start`")
     session = sessions[-1]
@@ -333,9 +283,9 @@ def report_path(config: Config, n: int | None = None) -> Path:
 
 def status(config: Config) -> str:
     """Where the open session stands, and the next step."""
-    session = _open_session(config.root)
+    session = open_session(config.root)
     if session is None:
-        sessions = _sessions(_main_root(config.root))
+        sessions = all_sessions(config.root)
         if not sessions:
             return "No boost session yet: start one with `nh boost start`"
         last_session = sessions[-1]
@@ -346,13 +296,13 @@ def status(config: Config) -> str:
     last = session.versions[-1]
     used = len(session.versions) - 1
     best = session.versions[session.best]
-    stop = _why_stop(session, config)
+    stop = why_stop(session, config)
     if last.status == "pending":
         next_step = "nh boost decide"
     elif stop is not None:
         next_step = f"nh boost finish ({stop})"
     else:
-        next_step = 'edit the agent in the worktree, then nh boost commit "<message>"'
+        next_step = "edit the agent in the worktree, commit, then nh boost decide"
     editable = ", ".join(str(session.root / e) for e in config.editable)
     tokens = f"{sum(v.tokens for v in session.versions):,}"
     if config.token_budget is not None:
@@ -363,9 +313,9 @@ def status(config: Config) -> str:
             f"worktree: {session.worktree}",
             f"editable: {editable}",
             f"versions: {used} of {config.versions} used"
-            f" · tokens: {tokens} · best v{best.n} ({_score(best.score)})",
+            f" · tokens: {tokens} · best v{best.n} ({score_text(best.score)})",
             "",
-            _history(session),
+            history(session),
             "",
             f"next: {next_step}",
         ]
@@ -375,92 +325,74 @@ def status(config: Config) -> str:
 def session_config(config: Config) -> Config:
     """The open session's config (paths in its worktree), else `config` itself."""
     try:
-        _repo_top(config.root)
+        repo_top(config.root)
     except ValueError:
         return config  # not a git repository: no sessions
-    session = _open_session(config.root)
+    session = open_session(config.root)
     return _worktree_config(session) if session is not None else config
 
 
 def uncommitted_files(config: Config) -> list[str]:
     """Changed files in the main folder: they aren't part of a new session."""
-    return _changed_files(_repo_top(config.root))
+    return changed_files(repo_top(config.root))
 
 
-# --- Session state ---
+# --- Versions ---
 
 
-def _save(session: Session) -> None:
-    session.runs.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(asdict(session), indent=1, default=str, ensure_ascii=False)
-    (session.runs / SESSION_FILE).write_text(data, encoding="utf-8")
-
-
-def _load(path: Path) -> Session:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["worktree"] = Path(data["worktree"])
-    data["runs"] = path.parent
-    data["versions"] = [Version(**v) for v in data["versions"]]
-    return Session(**data)
-
-
-def _sessions(main_root: Path) -> list[Session]:
-    """Every session of the project, oldest first."""
-    files = (main_root / RUNS_DIR).glob(f"*/{SESSION_FILE}")
-    return sorted((_load(f) for f in files), key=lambda s: s.started)
-
-
-def _open_session(root: Path) -> Session | None:
-    open_sessions = [s for s in _sessions(_main_root(root)) if s.finished is None]
-    return open_sessions[-1] if open_sessions else None
-
-
-def _require_open(config: Config) -> Session:
-    session = _open_session(config.root)
-    if session is None:
-        raise ValueError("No open boost session: start one with `nh boost start`")
-    return session
-
-
-def _why_stop(session: Session, config: Config) -> str | None:
-    """Why the session can't try another version (a budget is used), or None."""
-    tried = len(session.versions) - 1
-    if tried >= config.versions:
-        return f"all {config.versions} versions of the budget are used"
-    used = sum(v.tokens for v in session.versions)
-    if config.token_budget is not None and used >= config.token_budget:
-        return f"the token budget is used ({used:,} of {config.token_budget:,})"
-    streak = 0  # rejections in a row, newest first
-    for v in reversed(session.versions[1:]):
-        if v.status != "rejected":
-            break
-        streak += 1
-    if config.patience is not None and streak >= config.patience:
-        return f"{streak} rejected in a row (patience: {config.patience})"
-    return None
-
-
-def _tokens(result: BenchResult) -> int:
-    a, j = result.usage, result.judge_usage
-    return a.input_tokens + a.output_tokens + j.input_tokens + j.output_tokens
-
-
-def _worktree_config(session: Session) -> Config:
-    """harness.toml as checked out in the worktree: the same settings (it's locked),
-    with every path pointing into the worktree."""
-    return load_config(session.root / CONFIG_FILE)
-
-
-def _check_head(session: Session, expected: Version) -> None:
-    """Every commit must go through `nh boost commit`, which checks the locked paths:
-    one made with plain git would move the worktree away from the expected version."""
-    head = _git(session.worktree, "rev-parse", "HEAD").strip()
-    if head != expected.commit:
+def _new_version(session: Session, config: Config) -> Version:
+    """The commits since the best version, as the next version: checks the budget
+    and the locked paths, then tags it."""
+    stop = why_stop(session, config)
+    if stop is not None:
+        raise ValueError(f"{stop[0].upper()}{stop[1:]}: run `nh boost finish`")
+    best = session.versions[session.best]
+    best_tag = session.tag(best.n)
+    head = git(session.worktree, "rev-parse", "HEAD").strip()
+    if head == best.commit:
         raise ValueError(
-            f"The worktree should be at v{expected.n} but has moved: commits must go"
-            " through `nh boost commit`, which checks them. To redo them that way,"
-            f' keep the changes and move back: git -C "{session.worktree}" reset'
-            f" --soft {session.tag(expected.n)}"
+            f"Nothing to decide: edit the agent in {session.root} and commit first"
+        )
+    try:
+        git(session.worktree, "merge-base", "--is-ancestor", best_tag, "HEAD")
+    except ValueError:
+        raise ValueError(
+            f"The worktree isn't built on v{best.n}, the best version: move back,"
+            f' keeping your changes (git -C "{session.worktree}" reset --soft'
+            f" {best_tag}), then commit again"
+        ) from None
+    changed = git(
+        session.worktree, "diff", "--name-only", "--no-renames", "-z", best_tag, "HEAD"
+    )
+    changed_paths = [p for p in changed.split("\0") if p and not is_bytecode(p)]
+    locked = [p for p in changed_paths if not _is_editable(p, session.harness, config)]
+    if locked:
+        raise ValueError(
+            f"Only {', '.join(config.editable)} may change; these files are locked:\n  "
+            + "\n  ".join(locked)
+            + "\nMove back, keeping your changes, undo the locked ones and commit"
+            f' again: git -C "{session.worktree}" reset --soft {best_tag}, then'
+            f' git -C "{session.worktree}" checkout {best_tag} -- <file>'
+        )
+    message = git(
+        session.worktree, "log", "--reverse", "--format=%B", f"{best_tag}..HEAD"
+    ).strip()
+    version = Version(len(session.versions), head, message, "pending")
+    git(session.worktree, "tag", session.tag(version.n), head)
+    session.versions.append(version)
+    save(session)
+    return version
+
+
+def _check_head(session: Session, pending: Version) -> None:
+    """A version left pending by a setup problem is decided as it was committed."""
+    head = git(session.worktree, "rev-parse", "HEAD").strip()
+    if head != pending.commit:
+        tag = session.tag(pending.n)
+        raise ValueError(
+            f"v{pending.n} isn't decided yet, but the worktree has moved since: set"
+            f' the new commits aside (git -C "{session.worktree}" reset --soft {tag},'
+            " then git stash), decide, then bring them back (git stash pop) and commit"
         )
 
 
@@ -476,21 +408,21 @@ async def _bench_version(
     folder = Path(tempfile.mkdtemp(prefix="nh-"))
     checkout = folder / f"v{n}"
     tag = session.tag(n)
-    _git(session.worktree, "worktree", "add", "-q", "--detach", str(checkout), tag)
+    git(session.worktree, "worktree", "add", "-q", "--detach", str(checkout), tag)
     try:
         config = load_config(checkout / session.harness / CONFIG_FILE)
         return await bench(
             config, out, task_ids=task_ids, repeats=repeats, on_run=on_run
         )
     finally:
-        _git(session.worktree, "worktree", "remove", "--force", str(checkout))
+        git(session.worktree, "worktree", "remove", "--force", str(checkout))
         shutil.rmtree(folder, ignore_errors=True)
 
 
 def _reject(session: Session, version: Version) -> None:
     version.status = "rejected"
-    _git(session.worktree, "reset", "-q", "--hard", session.tag(session.best))
-    _save(session)
+    git(session.worktree, "reset", "-q", "--hard", session.tag(session.best))
+    save(session)
 
 
 def _reject_unbenched(
@@ -502,8 +434,26 @@ def _reject_unbenched(
     out.mkdir(parents=True, exist_ok=True)
     heading = f"# v{version.n} wasn't benched\n\n{error}"
     (out / "report.md").write_text(heading + "\n", encoding="utf-8")
-    _append(out / "report.md", _history(session))
+    _append(out / "report.md", history(session))
     return Decision(version, session.versions[session.best])
+
+
+def _tokens(result: BenchResult) -> int:
+    a, j = result.usage, result.judge_usage
+    return a.input_tokens + a.output_tokens + j.input_tokens + j.output_tokens
+
+
+def _worktree_config(session: Session) -> Config:
+    """harness.toml as checked out in the worktree: the same settings (it's locked),
+    with every path pointing into the worktree."""
+    return load_config(session.root / CONFIG_FILE)
+
+
+def _append(path: Path, *sections: str) -> None:
+    existing = (
+        path.read_text(encoding="utf-8").rstrip() + "\n\n" if path.exists() else ""
+    )
+    path.write_text(existing + "\n\n".join(sections) + "\n", encoding="utf-8")
 
 
 # --- Locked paths ---
@@ -537,92 +487,3 @@ def _is_editable(path: str, harness: str, config: Config) -> bool:
         if path == allowed or path.startswith(allowed + "/"):
             return True
     return False
-
-
-# --- Git ---
-
-
-def _git(cwd: Path, *args: str) -> str:
-    try:
-        proc = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8"
-        )
-    except FileNotFoundError:
-        raise ValueError("git isn't installed; boost sessions need it") from None
-    if proc.returncode != 0:
-        error = (proc.stderr or proc.stdout).strip()
-        raise ValueError(f"git {args[0]} failed: {error}")
-    return proc.stdout
-
-
-def _repo_top(root: Path) -> Path:
-    try:
-        top = _git(root, "rev-parse", "--show-toplevel").strip()
-    except ValueError:
-        raise ValueError(
-            f"{root} isn't in a git repository: boost keeps every version as a commit"
-        ) from None
-    return Path(top).resolve()
-
-
-def _main_root(root: Path) -> Path:
-    """The harness folder in the main checkout, also when `root` is in a worktree."""
-    top = _repo_top(root)
-    first = _git(root, "worktree", "list", "--porcelain").splitlines()[0]
-    main_top = Path(first.removeprefix("worktree ")).resolve()
-    return main_top / root.relative_to(top)
-
-
-def _changed_files(top: Path) -> list[str]:
-    """Modified, added, deleted and untracked files (relative to `top`), without
-    Python's bytecode caches."""
-    entries = _git(top, "status", "--porcelain", "-z", "--untracked-files=all")
-    files = []
-    parts = iter(entries.split("\0"))
-    for entry in parts:
-        if not entry:
-            continue
-        files.append(entry[3:])
-        if entry[0] in "RC":  # renamed or copied: the original path comes next
-            files.append(next(parts))
-    return [
-        f
-        for f in files
-        if "__pycache__" not in f.split("/") and not f.endswith((".pyc", ".pyo"))
-    ]
-
-
-# --- Report sections ---
-
-
-def _history(session: Session) -> str:
-    lines = [
-        "## History",
-        "",
-        "| Version | Score | Status | Tokens | Change |",
-        "|---|---|---|---|---|",
-    ]
-    for v in session.versions:
-        status = v.status + (" (best)" if v.n == session.best else "")
-        change = v.message.splitlines()[0] if v.message else ""
-        if v.error:
-            change += f" ({v.error})"
-        change = change.replace("|", "\\|")
-        row = f"| v{v.n} | {_score(v.score)} | {status} | {v.tokens:,} | {change} |"
-        lines.append(row)
-    return "\n".join(lines)
-
-
-def _append(path: Path, *sections: str) -> None:
-    existing = (
-        path.read_text(encoding="utf-8").rstrip() + "\n\n" if path.exists() else ""
-    )
-    path.write_text(existing + "\n\n".join(sections) + "\n", encoding="utf-8")
-
-
-def _score(value: float | None) -> str:
-    return "-" if value is None else f"{value:.2f}"
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")

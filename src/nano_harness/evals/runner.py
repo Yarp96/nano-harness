@@ -23,12 +23,12 @@ from pathlib import Path
 from types import ModuleType
 
 from nano_harness import tracing
-from nano_harness.boost.adapter import load_adapter
-from nano_harness.boost.config import Config, load_agent
-from nano_harness.boost.judge import judge
-from nano_harness.boost.report import write_report
-from nano_harness.boost.tasks import Check, load_checks, load_tasks
 from nano_harness.errors import AuthError, HarnessError
+from nano_harness.evals.adapter import load_adapter
+from nano_harness.evals.config import Config, load_agent
+from nano_harness.evals.judge import judge
+from nano_harness.evals.report import write_report
+from nano_harness.evals.tasks import Check, load_checks, load_tasks
 from nano_harness.loop import Agent
 from nano_harness.messages import RunResult, Usage, transcript
 from nano_harness.providers import resolve

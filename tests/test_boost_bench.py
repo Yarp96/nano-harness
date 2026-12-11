@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 
 from nano_harness import providers
-from nano_harness.boost.cli import main
-from nano_harness.boost.config import Config, load_agent, load_config
-from nano_harness.boost.judge import judge
-from nano_harness.boost.runner import bench
-from nano_harness.boost.tasks import load_checks, load_tasks
+from nano_harness.cli import main
 from nano_harness.errors import AuthError
+from nano_harness.evals.config import Config, load_agent, load_config
+from nano_harness.evals.judge import judge
+from nano_harness.evals.runner import bench
+from nano_harness.evals.tasks import load_checks, load_tasks
 from nano_harness.messages import Message, RunResult, TextPart
 from nano_harness.providers.fake import make_response
 
@@ -246,7 +246,7 @@ def test_load_agent_errors(tmp_path):
 ADAPTER = """
 import asyncio
 
-from nano_harness.boost.adapter import Run
+from nano_harness.evals.adapter import Run
 from nano_harness.errors import ProviderError
 from nano_harness.messages import Usage
 

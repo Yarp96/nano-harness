@@ -21,7 +21,7 @@ import importlib
 from dataclasses import dataclass, field
 from types import ModuleType
 
-from nano_harness.boost.config import Config
+from nano_harness.evals.config import Config
 from nano_harness.messages import Usage
 
 
@@ -50,6 +50,6 @@ def load_adapter(config: Config) -> ModuleType:
     if missing:
         raise ValueError(
             f"adapter {config.adapter.name} has no {' or '.join(missing)}():"
-            " see nano_harness.boost.adapter"
+            " see nano_harness.evals.adapter"
         )
     return module

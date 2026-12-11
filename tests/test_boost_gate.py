@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from nano_harness.boost.cli import main
-from nano_harness.boost.gate import compare, load_runs
+from nano_harness.cli import main
+from nano_harness.evals.gate import compare, load_runs
 
 
 def rules(c):

@@ -28,7 +28,7 @@ from tau2.registry import registry
 from tau2.runner import get_tasks, run_single_task
 
 from nano_harness import Agent
-from nano_harness.boost.adapter import Run
+from nano_harness.evals.adapter import Run
 from nano_harness.messages import Usage
 
 DOMAIN = "retail"

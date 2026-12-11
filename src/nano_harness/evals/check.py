@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from nano_harness.boost.config import Config, load_agent
+from nano_harness.evals.config import Config, load_agent
 from nano_harness.providers import resolve
 from nano_harness.tools import Tool
 

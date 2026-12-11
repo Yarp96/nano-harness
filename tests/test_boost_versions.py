@@ -11,10 +11,10 @@ import uuid
 
 import pytest
 
-from nano_harness.boost import versions
-from nano_harness.boost.cli import main
-from nano_harness.boost.config import load_config
+from nano_harness.cli import main
 from nano_harness.errors import AuthError
+from nano_harness.evals.config import load_config
+from nano_harness.optimize import versions
 
 # The agent: answers question "qN" with "aN" when RIGHT, else "dunno"
 AGENT = """
@@ -53,6 +53,11 @@ def git(cwd, *args):
         ["git", *args], cwd=cwd, capture_output=True, text=True, check=True
     )
     return proc.stdout.strip()
+
+
+def commit(worktree, message):
+    git(worktree, "add", "-A")
+    git(worktree, "commit", "-q", "-m", message)
 
 
 def make_repo(tmp_path, right=False, editable=None, commit=True, boost=""):
@@ -107,43 +112,32 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     ).read_text(encoding="utf-8")
     agent_file = worktree / "proj" / package / "agent.py"
 
-    # Locked files can't change
-    (worktree / "proj" / "evals" / "tasks.jsonl").write_text("{}")
-    with pytest.raises(ValueError, match=r"locked:\n  proj/evals/tasks\.jsonl"):
-        versions.commit(config, "Make the tasks easier")
-    git(worktree, "checkout", "--", "proj/evals/tasks.jsonl")
-    with pytest.raises(ValueError, match="Nothing to commit"):
-        versions.commit(config, "No change")
-
-    # A locked change committed with plain git can't sneak in with the next version
-    (worktree / "proj" / "evals" / "tasks.jsonl").write_text("{}")
-    git(worktree, "commit", "-qam", "Make the tasks easier, quietly")
+    with pytest.raises(ValueError, match="Nothing to decide"):
+        await versions.decide(config)
     agent_file.write_text(AGENT.format(right=True))
-    with pytest.raises(ValueError, match="should be at v0 but has moved"):
-        versions.commit(config, "Answer the question")
+    with pytest.raises(ValueError, match="uncommitted changes"):
+        await versions.decide(config)
+
+    # Locked files can't change, even in an earlier commit than the agent's change
+    (worktree / "proj" / "evals" / "tasks.jsonl").write_text("{}")
+    git(worktree, "commit", "-q", "-m", "Make the tasks easier", "--", "proj/evals")
+    commit(worktree, "Answer the question")
+    with pytest.raises(ValueError, match=r"locked:\n  proj/evals/tasks\.jsonl\n"):
+        await versions.decide(config)
     git(worktree, "reset", "-q", "--soft", "boost/s1/v0")  # as the error suggests
-    with pytest.raises(ValueError, match="locked"):  # now the check sees it
-        versions.commit(config, "Answer the question")
-    git(worktree, "reset", "-q")
-    git(worktree, "checkout", "--", "proj/evals/tasks.jsonl")
+    git(worktree, "checkout", "boost/s1/v0", "--", "proj/evals/tasks.jsonl")
+    commit(worktree, "Answer the question")
 
     # v1: a real fix is kept
-    v1 = versions.commit(config, "Answer the question")
-    assert git(repo, "rev-parse", "boost/s1/v1") == v1.commit
     status = versions.status(config)
-    assert "versions: 1 of 3 used · tokens: 60 · best v0 (0.00)" in status
-    assert status.endswith("next: nh boost decide")
-    assert versions.session_config(config).root == worktree / "proj"  # nh check
-    with pytest.raises(ValueError, match="v1 isn't decided yet"):
-        versions.commit(config, "Too soon")
-    (worktree / "proj" / "evals" / "checks.py").write_text(
-        "def check_correct(task, result):\n    return True\n"
+    assert "versions: 0 of 3 used · tokens: 60 · best v0 (0.00)" in status
+    assert status.endswith(
+        "next: edit the agent in the worktree, commit, then nh boost decide"
     )
-    git(worktree, "commit", "-qam", "Easier checks, quietly")
-    with pytest.raises(ValueError, match="should be at v1 but has moved"):
-        await versions.decide(config)
-    git(worktree, "reset", "-q", "--hard", "boost/s1/v1")
+    assert versions.session_config(config).root == worktree / "proj"  # nh check
     decision = await versions.decide(config)
+    v1 = decision.version
+    assert git(repo, "rev-parse", "boost/s1/v1") == v1.commit
     assert (decision.version.status, decision.version.score) == ("kept", 1.0)
     assert decision.best.n == 1
     # 1 run per task can't show luck: the 4 changed tasks ran again on both sides
@@ -158,7 +152,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
 
     # v2: code that doesn't load is rejected without a bench
     agent_file.write_text("def broken(:\n")
-    versions.commit(config, "Break the syntax")
+    commit(worktree, "Break the syntax")
     decision = await versions.decide(config)
     assert decision.version.status == "rejected"
     assert "the agent doesn't load: SyntaxError" in decision.version.error
@@ -166,7 +160,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
 
     # v3: a worse version is rejected, and stays reachable by its tag
     agent_file.write_text(AGENT.format(right=False))
-    versions.commit(config, "Answer vaguely")
+    commit(worktree, "Answer vaguely")
     decision = await versions.decide(config)
     assert (decision.version.status, decision.version.score) == ("rejected", 0.0)
     assert git(repo, "rev-parse", "boost/s1") == v1.commit
@@ -183,12 +177,12 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
 
     # The budget (3 versions) is used up
     agent_file.write_text(AGENT.format(right=True) + "# again\n")
+    commit(worktree, "One more")
     with pytest.raises(ValueError, match="All 3 versions of the budget are used"):
-        versions.commit(config, "One more")
+        await versions.decide(config)
     assert versions.status(config).endswith(
         "next: nh boost finish (all 3 versions of the budget are used)"
     )
-    git(worktree, "checkout", "--", f"proj/{package}/agent.py")
 
     assert versions.report_path(config) == runs / "v3" / "report.md"
     assert (
@@ -197,9 +191,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
         .startswith("# v2 wasn't benched")
     )
 
-    (worktree / "proj" / "evals" / "tasks.jsonl").write_text("{}")
-    git(worktree, "commit", "-qam", "A last change, quietly")
-    with pytest.raises(ValueError, match="didn't go through `nh boost commit`"):
+    with pytest.raises(ValueError, match="has commits that weren't decided"):
         versions.finish(config)  # the branch you'd merge must hold checked versions
     git(worktree, "reset", "-q", "--hard", "boost/s1/v1")
 
@@ -211,7 +203,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert git(repo, "rev-parse", "boost/s1") == v1.commit  # the branch stays
     assert versions.status(config).startswith("No open boost session. The last one, s1")
     with pytest.raises(ValueError, match="No open boost session"):
-        versions.commit(config, "After the end")
+        await versions.decide(config)
 
 
 async def test_start_checks_and_rolls_back(tmp_path):
@@ -241,7 +233,8 @@ async def test_decide_rejects_a_version_that_crashes(tmp_path):
     _, config_path, package = make_repo(tmp_path)
     config = load_config(config_path)
     await versions.start(config, "s1")
-    agent_file = tmp_path / "repo.boost-s1" / "proj" / package / "agent.py"
+    worktree = tmp_path / "repo.boost-s1"
+    agent_file = worktree / "proj" / package / "agent.py"
 
     # A bug outside the tools crashes every run: reject it, don't get stuck
     crashing = AGENT.format(right=True).replace(
@@ -249,7 +242,7 @@ async def test_decide_rejects_a_version_that_crashes(tmp_path):
         "        raise TypeError('unexpected')\n        question =",
     )
     agent_file.write_text(crashing)
-    versions.commit(config, "Crash")
+    commit(worktree, "Crash")
     decision = await versions.decide(config)
     assert decision.version.status == "rejected"
     assert decision.version.error == "the agent crashes: TypeError: unexpected"
@@ -258,10 +251,14 @@ async def test_decide_rejects_a_version_that_crashes(tmp_path):
 
     # A setup problem (here a rejected API key) stops; the version stays pending
     agent_file.write_text(AGENT.format(right=None))
-    versions.commit(config, "Bad key")
+    commit(worktree, "Bad key")
     with pytest.raises(AuthError):
         await versions.decide(config)
     assert versions.status(config).endswith("next: nh boost decide")
+    agent_file.write_text(AGENT.format(right=True))
+    commit(worktree, "A new idea before deciding")
+    with pytest.raises(ValueError, match="v2 isn't decided yet, but the worktree has"):
+        await versions.decide(config)  # v2 is decided as it was committed
 
 
 @pytest.mark.parametrize(
@@ -275,13 +272,15 @@ async def test_session_stops_on_patience_and_token_budget(tmp_path, boost, messa
     _, config_path, package = make_repo(tmp_path, boost=boost)
     config = load_config(config_path)
     await versions.start(config, "s1")  # 60 tokens
-    agent_file = tmp_path / "repo.boost-s1" / "proj" / package / "agent.py"
+    worktree = tmp_path / "repo.boost-s1"
+    agent_file = worktree / "proj" / package / "agent.py"
     agent_file.write_text(AGENT.format(right=False) + "# no real change\n")
-    versions.commit(config, "Nothing better")
+    commit(worktree, "Nothing better")
     assert (await versions.decide(config)).version.status == "rejected"  # 60 more
     agent_file.write_text(AGENT.format(right=True))
+    commit(worktree, "Too late")
     with pytest.raises(ValueError, match=re.escape(message)):
-        versions.commit(config, "Too late")
+        await versions.decide(config)
     assert versions.status(config).endswith(
         f"next: nh boost finish ({message[0].lower()}{message[1:]})"
     )
@@ -330,12 +329,11 @@ def test_cli_boost_session(tmp_path, capsys):
     assert main(["boost", "start", "--name", "c1", *cfg]) == 0
     out = capsys.readouterr().out
     assert "boost session c1: branch boost/c1, baseline v0" in out
-    assert 'then: nh boost commit "<what changed and why>"' in out
+    assert "then: commit it in the worktree (git add -A, git commit)" in out
 
-    agent_file = tmp_path / "repo.boost-c1" / "proj" / package / "agent.py"
-    agent_file.write_text(AGENT.format(right=True))
-    assert main(["boost", "commit", "Answer the question", *cfg]) == 0
-    assert "committed v1" in capsys.readouterr().out
+    worktree = tmp_path / "repo.boost-c1"
+    (worktree / "proj" / package / "agent.py").write_text(AGENT.format(right=True))
+    commit(worktree, "Answer the question")
 
     assert main(["boost", "decide", *cfg]) == 0
     out = capsys.readouterr().out

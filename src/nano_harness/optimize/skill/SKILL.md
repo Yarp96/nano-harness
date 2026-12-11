@@ -19,7 +19,7 @@ versions), follow them within the rules below. The `versions` budget in
 ## Rules
 
 - Change only the paths listed under `editable` in `harness.toml`. Everything else
-  is locked: the evals, the config, and all other code. `nh boost commit` refuses
+  is locked: the evals, the config, and all other code. `nh boost decide` refuses
   locked changes.
 - Make changes that help every user of the agent, not just the eval tasks. Never put
   task inputs, ids or expected answers into the agent, and never make the agent read
@@ -29,7 +29,6 @@ versions), follow them within the rules below. The `versions` budget in
   you can see; reading them defeats that check.
 - Don't touch how the agent is measured: no changes to nano-harness, and no code that
   inspects or alters the benchmark, the checks or the judge.
-- Commit only with `nh boost commit`, never with plain git.
 - Don't add dependencies.
 - One idea per version, so each result shows whether that idea worked.
 
@@ -62,10 +61,12 @@ versions), follow them within the rules below. The `versions` budget in
    focused on that one hypothesis.
 4. **Check**: `nh check` (the agent loads and its tools are valid). Fix what it
    reports. If the project has tests for its tools, run them too.
-5. **Commit**: `nh boost commit "<what changed, and the failures it targets>"`. The
-   first line appears in the History table, so make it say what you tried.
-6. **Decide**: `nh boost decide`. It benchmarks the version and compares it with the
-   best one so far.
+5. **Commit** in the worktree with git (`git add -A`, then `git commit -m "<what
+   changed, and the failures it targets>"`). One commit per version is clearest.
+   The message's first line appears in the History table, so make it say what you
+   tried.
+6. **Decide**: `nh boost decide`. It takes your commits since the best version as
+   the next version, benchmarks it and compares it with the best one so far.
    - Kept: it's the new best; the next round builds on it.
    - Rejected: the worktree is back at the best version, and the rejected one stays
      at its tag. Read why (the gain is below the threshold, could be luck, or a
@@ -84,10 +85,8 @@ the user's decision.
 
 ## When something goes wrong
 
-- `nh boost commit` refuses locked files: undo those changes (the error shows how)
-  and keep the editable ones.
-- "should be at vN but has moved": a commit was made without `nh boost commit`;
-  follow the command in the error, then commit again with `nh boost commit`.
+- `nh boost decide` refuses locked files: undo those changes (the error shows how),
+  keep the editable ones, commit again and decide.
 - A setup problem (missing API key, missing package, an `nh` error that isn't about
   your change): stop and tell the user; don't work around it.
 - The new version doesn't load: `nh boost decide` rejects it without a benchmark.

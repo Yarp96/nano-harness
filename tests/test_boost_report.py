@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from nano_harness.boost.report import render_report, write_report
-from nano_harness.boost.runner import BenchResult, RunRecord
+from nano_harness.evals.report import render_report, write_report
+from nano_harness.evals.runner import BenchResult, RunRecord
 from nano_harness.messages import Usage
 
 TASKS = [
@@ -164,7 +164,7 @@ def test_report_never_shows_hidden_tasks():
 
 
 def test_report_limits_tasks_not_content(tmp_path, monkeypatch):
-    monkeypatch.setattr("nano_harness.boost.report.WORST_TASKS", 1)
+    monkeypatch.setattr("nano_harness.evals.report.WORST_TASKS", 1)
     long_line = "tool search_faq: " + "x" * 500
     runs = [
         run(f"t{i}", 1, 0.1 * i, transcript=f"user: hi\n{long_line}") for i in range(3)

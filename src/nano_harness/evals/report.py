@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from nano_harness.boost.runner import BenchResult, RunRecord
+    from nano_harness.evals.runner import BenchResult, RunRecord
 
 WORST_TASKS = 5  # tasks shown in detail
 
