@@ -30,7 +30,8 @@ from pathlib import Path
 
 from nano_harness.boost.config import CONFIG_FILE, Config, load_agent, load_config
 from nano_harness.boost.gate import Comparison, compare, format_comparison, load_runs
-from nano_harness.boost.runner import BenchResult, RunRecord, bench
+from nano_harness.boost.runner import BenchResult, CheckError, RunRecord, bench
+from nano_harness.errors import AuthError
 
 RUNS_DIR = Path(".nh") / "runs"
 SESSION_FILE = "session.json"
@@ -100,32 +101,32 @@ async def start(
     top = _repo_top(config.root)
     branch = f"boost/{session_id}"
     worktree = top.parent / f"{top.name}.boost-{session_id}"
-    _git(top, "worktree", "add", "-q", "-b", branch, str(worktree), "HEAD")
-    commit = _git(worktree, "rev-parse", "HEAD").strip()
-    _git(top, "tag", f"{branch}/v0", commit)
-    session = Session(
-        id=session_id,
-        branch=branch,
-        worktree=worktree,
-        harness=config.root.relative_to(top).as_posix(),
-        runs=runs,
-        started=_now(),
-        versions=[Version(0, commit, "baseline", "baseline")],
-    )
-    _save(session)
+    undo: list[tuple[str, ...]] = []  # git commands undoing what's done so far
     try:
+        _git(top, "worktree", "add", "-q", "-b", branch, str(worktree), "HEAD")
+        undo.append(("branch", "-D", branch))
+        undo.append(("worktree", "remove", "--force", str(worktree)))
+        commit = _git(worktree, "rev-parse", "HEAD").strip()
+        _git(top, "tag", f"{branch}/v0", commit)
+        undo.append(("tag", "-d", f"{branch}/v0"))
+        session = Session(
+            id=session_id,
+            branch=branch,
+            worktree=worktree,
+            harness=config.root.relative_to(top).as_posix(),
+            runs=runs,
+            started=_now(),
+            versions=[Version(0, commit, "baseline", "baseline")],
+        )
+        _save(session)
         if not (session.root / CONFIG_FILE).is_file():
             raise ValueError(
                 f"{CONFIG_FILE} isn't committed, and the worktree only gets committed"
                 " files: commit it and the evals first"
             )
         result = await bench(_worktree_config(session), runs / "v0", on_run=on_run)
-    except BaseException:  # no baseline, no session: undo it all
-        for args in (
-            ("worktree", "remove", "--force", str(worktree)),
-            ("branch", "-D", branch),
-            ("tag", "-d", f"{branch}/v0"),
-        ):
+    except BaseException:  # no baseline, no session: undo what this start did
+        for args in reversed(undo):
             with contextlib.suppress(ValueError):
                 _git(top, *args)
         shutil.rmtree(runs, ignore_errors=True)
@@ -193,14 +194,15 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
     try:
         load_agent(worktree_config)
     except Exception as exc:  # the new code doesn't even import: reject it
-        version.error = f"the agent doesn't load: {type(exc).__name__}: {exc}"
-        _reject(session, version)
-        out.mkdir(parents=True, exist_ok=True)
-        heading = f"# v{version.n} wasn't benched\n\n{version.error}"
-        _append(out / "report.md", heading, _history(session))
-        return Decision(version, session.versions[session.best])
-
-    result = await bench(worktree_config, out, on_run=on_run)
+        error = f"the agent doesn't load: {type(exc).__name__}: {exc}"
+        return _reject_unbenched(session, version, out, error)
+    try:
+        result = await bench(worktree_config, out, on_run=on_run)
+    except (AuthError, ImportError, CheckError):
+        raise  # setup problems (API key, missing SDK, evals): the version stays pending
+    except Exception as exc:  # the new code crashes while running: reject it
+        error = f"the agent crashes: {type(exc).__name__}: {exc}"
+        return _reject_unbenched(session, version, out, error)
     before, hidden_before = load_runs(session.runs / f"v{session.best}")
     after, hidden_after = load_runs(out)
     gate = {
@@ -456,6 +458,19 @@ def _reject(session: Session, version: Version) -> None:
     version.status = "rejected"
     _git(session.worktree, "reset", "-q", "--hard", session.tag(session.best))
     _save(session)
+
+
+def _reject_unbenched(
+    session: Session, version: Version, out: Path, error: str
+) -> Decision:
+    """Reject a version that couldn't be benched, and say why in its report."""
+    version.error = error
+    _reject(session, version)
+    out.mkdir(parents=True, exist_ok=True)
+    heading = f"# v{version.n} wasn't benched\n\n{error}"
+    (out / "report.md").write_text(heading + "\n", encoding="utf-8")
+    _append(out / "report.md", _history(session))
+    return Decision(version, session.versions[session.best])
 
 
 # --- Locked paths ---

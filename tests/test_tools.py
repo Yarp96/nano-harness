@@ -269,7 +269,15 @@ async def test_execute_tool_exception():
     call = ToolCall(id="c3", name="fail", arguments={"x": "test"})
     result = await execute_tool(fail, call)
     assert result.is_error is True
-    assert "broken" in result.content
+    assert result.content == "ValueError: broken"
+
+    @tool
+    def lookup(order_id: str) -> str:
+        """Look up."""
+        return {"A-1": "ok"}[order_id]
+
+    call = ToolCall(id="c4", name="lookup", arguments={"order_id": "A-9"})
+    assert (await execute_tool(lookup, call)).content == "KeyError: 'A-9'"
 
 
 async def test_execute_tool_timeout():

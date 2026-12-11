@@ -233,6 +233,51 @@ async def test_start_checks_and_rolls_back(tmp_path):
         await versions.start(config, "s3")
 
 
+async def test_decide_rejects_a_version_that_crashes(tmp_path):
+    _, config_path, package = make_repo(tmp_path)
+    config = load_config(config_path)
+    await versions.start(config, "s1")
+    agent_file = tmp_path / "repo.boost-s1" / "proj" / package / "agent.py"
+
+    # A bug outside the tools crashes every run: reject it, don't get stuck
+    crashing = AGENT.format(right=True).replace(
+        "        question =",
+        "        raise TypeError('unexpected')\n        question =",
+    )
+    agent_file.write_text(crashing)
+    versions.commit(config, "Crash")
+    decision = await versions.decide(config)
+    assert decision.version.status == "rejected"
+    assert decision.version.error == "the agent crashes: TypeError: unexpected"
+    report = versions.report_path(config, 1).read_text(encoding="utf-8")
+    assert report.startswith("# v1 wasn't benched\n\nthe agent crashes: TypeError")
+
+    # A setup problem (here a rejected API key) stops; the version stays pending
+    agent_file.write_text(AGENT.format(right=None))
+    versions.commit(config, "Bad key")
+    with pytest.raises(AuthError):
+        await versions.decide(config)
+    assert versions.status(config).endswith("next: nh boost decide")
+
+
+async def test_start_undoes_only_what_it_created(tmp_path):
+    repo, config_path, _ = make_repo(tmp_path)
+    config = load_config(config_path)
+
+    git(repo, "tag", "boost/s1/v0")  # a tag already has the name start needs
+    with pytest.raises(ValueError, match="git tag failed"):
+        await versions.start(config, "s1")
+    assert git(repo, "tag", "--list") == "boost/s1/v0"  # that tag stays
+    assert git(repo, "branch", "--list", "boost/*") == ""  # start's branch is gone
+    assert not (tmp_path / "repo.boost-s1").exists()  # and its worktree
+
+    git(repo, "branch", "boost/s2")  # a branch already has the name start needs
+    with pytest.raises(ValueError, match="git worktree failed"):
+        await versions.start(config, "s2")
+    assert git(repo, "branch", "--list", "boost/*") == "boost/s2"  # it stays
+    assert git(repo, "worktree", "list").count("\n") == 0  # only the main checkout
+
+
 async def test_start_needs_a_committed_harness(tmp_path):
     repo, config_path, _ = make_repo(tmp_path, commit=False)
     git(repo, "add", ".gitignore")

@@ -12,6 +12,9 @@ from nano_harness.loop import Agent
 
 CONFIG_FILE = "harness.toml"
 
+# Project folders load_agent has imported from (the main folder, worktrees)
+_project_roots: set[Path] = set()
+
 
 @dataclass
 class Config:
@@ -99,16 +102,15 @@ def load_agent(config: Config) -> Agent:
     # Import it as a module of the project (my_agent/agent.py -> my_agent.agent), so
     # its own imports like `from my_agent.tools import ...` resolve from the project
     # folder. That folder isn't on sys.path when `nh` runs, hence the insert. It goes
-    # first, and the agent's package is imported fresh, so this copy wins over another
-    # one loaded earlier (the main folder vs a boost worktree).
+    # first, and every module from a project copy is imported fresh, so this copy wins
+    # over another one loaded earlier (a boost worktree vs an earlier version).
     module_name = ".".join(path.relative_to(config.root).with_suffix("").parts)
     root = str(config.root)
     if root in sys.path:
         sys.path.remove(root)
     sys.path.insert(0, root)
-    package = module_name.split(".")[0]
-    for loaded in [m for m in sys.modules if m.split(".")[0] == package]:
-        del sys.modules[loaded]
+    _project_roots.add(config.root)
+    _forget_project_modules()
     importlib.invalidate_caches()  # files may have changed since the last import
     module = importlib.import_module(module_name)
     if not hasattr(module, name):
@@ -118,3 +120,25 @@ def load_agent(config: Config) -> Agent:
         kind = type(agent).__name__
         raise ValueError(f"agent: `{name}` in {path_text} is a {kind}, not an Agent")
     return agent
+
+
+# --- Helpers ---
+
+
+def _forget_project_modules() -> None:
+    """Unload every module imported from a project folder (the agent's package, and
+    any other file it imports there), so the next import reads the copy being loaded.
+    Installed packages and nano-harness itself stay loaded."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] == "nano_harness":
+            continue
+        file = getattr(module, "__file__", None)
+        # A package without __init__.py has no file, only folders
+        places = [file] if file else list(getattr(module, "__path__", None) or [])
+        for place in places:
+            path = Path(place)
+            if "site-packages" not in path.parts and any(
+                path.is_relative_to(r) for r in _project_roots
+            ):
+                del sys.modules[name]
+                break

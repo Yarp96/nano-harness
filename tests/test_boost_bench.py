@@ -12,7 +12,7 @@ import pytest
 
 from nano_harness import providers
 from nano_harness.boost.cli import main
-from nano_harness.boost.config import load_agent, load_config
+from nano_harness.boost.config import Config, load_agent, load_config
 from nano_harness.boost.judge import judge
 from nano_harness.boost.runner import bench
 from nano_harness.boost.tasks import load_checks, load_tasks
@@ -169,6 +169,29 @@ def test_load_agent_from_a_file_in_a_package(tmp_path):
     config = load_config(make_project(tmp_path, [{"id": "a", "input": "hi"}]))
     config.agent = f"{package}/agent.py:support"
     assert load_agent(config).max_retries == 3
+
+
+def test_load_agent_reads_each_copy_fresh(tmp_path):
+    """Two copies of a project (say an earlier version and a worktree): each load
+    uses its own files, including modules outside the agent's package."""
+    package = f"pkg_{uuid.uuid4().hex[:8]}"
+    prompts = f"prompts_{uuid.uuid4().hex[:8]}"
+    configs = {}
+    for copy in ("old", "new"):
+        root = tmp_path / copy
+        (root / package).mkdir(parents=True)  # no __init__.py: a namespace package
+        (root / f"{prompts}.py").write_text(f'SYSTEM = "{copy}"\n', encoding="utf-8")
+        (root / package / "agent.py").write_text(
+            "from nano_harness import Agent\n"
+            f"from {prompts} import SYSTEM\n"
+            "agent = Agent(model='fake:m', system=SYSTEM)\n",
+            encoding="utf-8",
+        )
+        configs[copy] = Config(
+            root=root.resolve(), agent=f"{package}/agent.py", tasks=root / "t"
+        )
+    for copy in ("new", "old", "new"):
+        assert load_agent(configs[copy]).system == copy
 
 
 def test_load_agent_errors(tmp_path):
@@ -330,6 +353,16 @@ async def test_bench_lists_hidden_tasks(tmp_path):
     assert saved["hidden"] == ["unseen"]
     report = (out / "report.md").read_text(encoding="utf-8")
     assert "unseen" not in report and "secret question" not in report
+
+
+async def test_bench_replaces_traces_in_the_same_folder(tmp_path):
+    tasks = [{"id": "a", "input": "hi"}]
+    config = load_config(make_project(tmp_path, tasks, judge_reply=None))
+    for _ in range(2):  # e.g. a decide retried after a failure
+        await bench(config, tmp_path / "out")
+    traces = (tmp_path / "out" / "traces.jsonl").read_text(encoding="utf-8")
+    events = [json.loads(line) for line in traces.splitlines()]
+    assert sum(e["type"] == "run_end" for e in events) == 1  # this bench's run only
 
 
 async def test_bench_filters_tasks(tmp_path):

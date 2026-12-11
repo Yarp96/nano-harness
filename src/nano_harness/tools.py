@@ -116,7 +116,7 @@ async def execute_tool(t: Tool, call: ToolCall) -> ToolResult:
         return ToolResult(
             call_id=call.id,
             name=call.name,
-            content=str(exc),
+            content=f"{type(exc).__name__}: {exc}",  # KeyError's message alone is 'x'
             is_error=True,
         )
 

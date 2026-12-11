@@ -12,8 +12,9 @@ lost. Your job is the judgment: read the results, find why tasks fail, and fix t
 agent. `nh` does the measuring and the bookkeeping; never work around it.
 
 Work on your own until the budget is used: don't stop to ask the user between
-versions. If the user added instructions to the command (a focus, a budget), follow
-them within the rules below.
+versions. If the user added instructions to the command (a focus, or fewer
+versions), follow them within the rules below. The `versions` budget in
+`harness.toml` is the most you can use; you can't raise it.
 
 ## Rules
 

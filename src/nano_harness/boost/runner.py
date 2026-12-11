@@ -32,6 +32,10 @@ from nano_harness.providers import resolve
 from nano_harness.tracing import span
 
 
+class CheckError(RuntimeError):
+    """A check crashed: a bug in the evals, not in the agent."""
+
+
 @dataclass
 class RunRecord:
     task_id: str
@@ -96,6 +100,7 @@ async def bench(
     repeats = repeats or config.repeats
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "traces.jsonl").unlink(missing_ok=True)  # this bench's events only
     tracer = tracing.JSONLTracer(str(out_dir / "traces.jsonl"))
     tracing.set_tracer(tracer)
     started = datetime.now().isoformat(timespec="seconds")
@@ -176,7 +181,7 @@ async def _run_task(
             try:
                 value = check(task, result)
             except Exception as exc:  # a bug in the evals, not the agent: stop
-                raise RuntimeError(
+                raise CheckError(
                     f"check_{name} failed on task {task['id']!r}: {exc}"
                 ) from exc
             if value is not None:
