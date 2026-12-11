@@ -33,8 +33,10 @@ from nano_harness.messages import Usage
 
 DOMAIN = "retail"
 SPLIT = "train"
-CUSTOMER_LLM = "openai/gpt-6-luna"  # also judges what the customer was told
-LLM_ARGS = {"temperature": 1}  # luna accepts only its default temperature
+# The simulated customer, also the judge of what it was told. Luna quit too
+# early (right after confirming a change), so a stronger model plays it.
+CUSTOMER_LLM = "openai/gpt-6.1-terra"
+LLM_ARGS = {"temperature": 1, "reasoning_effort": "low"}  # as τ-bench's own setup
 AGENT_NAME = "nano"
 
 logger.remove()  # τ-bench logs every step at DEBUG level
