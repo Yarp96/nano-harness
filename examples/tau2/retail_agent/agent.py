@@ -11,6 +11,14 @@ from nano_harness import Agent
 INSTRUCTIONS = """You are a customer service agent for an online retail store.
 Follow the policy below. Use the tools to look things up and to act.
 
+Transferring to a human agent ends the conversation, so it's the last resort:
+- When part of a request can't be done with your tools or isn't allowed (a lost
+  package, a special order, a stock notification), say so plainly and carry on with
+  the parts you can do.
+- Transfer only when the customer asks for a human, or when nothing they want can be
+  done with your tools.
+- Never transfer in the middle of a task you can still complete.
+
 ## Policy
 
 {policy}
