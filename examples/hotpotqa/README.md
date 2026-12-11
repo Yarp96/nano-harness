@@ -16,13 +16,17 @@ al., 2018, CC BY-SA 4.0); the agent, the judge and the checks are ours.
 
 A run's score is the mean of the judge's score and `read_sources`.
 
-**Starting point** (gpt-6-luna, 2 runs per question): **0.75** visible, **0.65**
-hidden, about 430k tokens per bench.
+**Results** (gpt-6-luna, 2 runs per question), from two `/boost-agent` sessions:
 
-Weak spots in the first version:
-- `search` ranks pages by plain word overlap and returns 3 titles, no text.
-- `read_page` needs the exact title.
-- The system prompt is one line, with no advice on chaining two lookups.
-- 6 turns is tight for two searches and two reads.
+| | Overall | Hidden |
+|---|---|---|
+| Starting version | 0.78 | 0.71 |
+| Session 1: search ranks by relevance and shows snippets; `read_page` accepts near-miss titles | 0.87 | 0.88 |
+| Session 2: a prompt on chaining two lookups, answering from the pages read, always committing to one answer; 10 turns instead of 6 | 0.92 | 0.89 |
+
+The starting version had a word-overlap search returning 3 bare titles, an
+exact-title `read_page`, a one-line prompt and 6 turns; `git diff 6cc746e -- qa_agent/`
+shows what the sessions changed. A few remaining failures are the data's: reference answers the pages
+contradict, and one question whose source page isn't in the wiki.
 
 Try it from this folder: `uv run nh check`, `uv run nh bench`, then `/boost-agent`.

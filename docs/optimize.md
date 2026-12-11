@@ -1,0 +1,69 @@
+# Improve an agent: `/boost-agent`
+
+`/boost-agent` is a skill for your coding agent (e.g. Claude Code). It benchmarks your
+agent, reads why tasks fail, changes the prompt, tool descriptions or tool code, and
+keeps a change only when the score is measurably better. `nh` does the measuring and
+the bookkeeping, so the rules hold even when the coding agent gets things wrong.
+
+## Start
+
+```bash
+uv run nh init --agent my_agent/agent.py   # harness.toml, evals/ starter, /boost-agent
+```
+
+1. Write the evals in `evals/` ([evals.md](evals.md)) and check `harness.toml`: the judge model and
+   which paths may change (`editable`).
+2. `uv run nh check`, then `uv run nh bench` to see the starting score and its
+   `report.md`.
+3. Commit, then run **`/boost-agent`** in your coding agent.
+
+It works on its own until the budget is used: a branch `boost/<session>` in a git
+worktree next to your project, each change a commit tagged `boost/<session>/vN`,
+each version benchmarked and kept only if it beats the best so far. When it's done,
+review `git diff boost/<session>/v0 boost/<session>` and merge it, or don't.
+
+[`examples/support/`](../examples/support) is a support agent with planted weak spots to
+try it on: `/boost-agent` took it from 0.56 to 0.87 in 3 versions.
+[`examples/hotpotqa/`](../examples/hotpotqa) answers HotpotQA questions over a small
+wiki, graded by our own judge and checks: two sessions took it from 0.78 to 0.92, and
+its 20 hidden questions from 0.71 to 0.89.
+
+## How a version is kept
+
+`nh boost decide` compares the new version with the best one, task by task. It's
+kept when all three hold:
+
+1. **Gain**: the mean score change reaches `threshold`.
+2. **Not luck**: re-drawing each task's runs, the gain stays above 0 (95% of the
+   time). When changed tasks ran only once, they first run `confirm_runs` more times
+   on both versions. A gain of at least `clear_win` is kept even if luck isn't ruled
+   out.
+3. **Hidden tasks** don't get worse.
+
+## What can't change
+
+Only the `editable` paths may change. `nh boost decide` checks every file changed since
+the best version, across all commits, and refuses locked ones: the evals, the rubric,
+the checks, the hidden tasks and `harness.toml` itself. The coding agent commits with
+plain git in the worktree; `decide` turns those commits into the next version.
+
+## `harness.toml` `[boost]`
+
+| Setting | Default | |
+|---|---|---|
+| `[boost]` `editable` | | the paths `/boost-agent` may change; everything else is locked |
+| `[boost]` `versions` | 3 | changes a session may try |
+| `[boost]` `token_budget` | none | tokens a session may use (agent + judge) |
+| `[boost]` `patience` | none | stop after this many rejections in a row |
+| `[boost]` `repeats` | 1 | runs per task; more runs, less noise |
+| `[boost]` `concurrency` | 4 | runs at the same time |
+| `[boost]` `threshold` | 0.05 | score gain needed to keep a version |
+| `[boost]` `clear_win` | 0.10 | a gain this big is kept even if luck isn't ruled out |
+| `[boost]` `confirm_runs` | 2 | extra runs of changed tasks when luck is unclear |
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `nh init [--agent path]` | starter `harness.toml` and `evals/`; installs or updates `/boost-agent` |
+| `nh boost start` / `status` / `decide` / `finish` | a session, step by step (what `/boost-agent` runs) |
