@@ -1,0 +1,18 @@
+# Example /boost-agent setup (read by `nh`, coming in milestone B1).
+# Paths are relative to this file.
+
+agent = "support_agent.agent:agent"
+
+[evals]
+tasks  = "evals/tasks.jsonl"
+rubric = "evals/rubric.md"
+checks = "evals/checks.py"
+
+[judge]
+model = "openai:gpt-6-luna"           # same cheap model as the agent
+
+[boost]
+versions  = 3
+repeats   = 1
+threshold = 0.05
+editable  = ["support_agent/"]        # store.py, evals/ and this file are locked
