@@ -58,6 +58,8 @@ budget. Ready-made cookbooks (support agent, coding agent, RAG agent…) come la
 | Judge model | User-set, any `"provider:model"` the library supports. |
 | Versions | Git branch + worktree per boost session; every version tagged. |
 | Eval format | Tasks as JSONL, a rubric in Markdown, optional Python checks. |
+| Scoring (2026-12-11) | Equal mean of judge and checks; `required` checks score the run 0 when they fail. No weights. |
+| Other benchmarks (2026-12-11) | Running and scoring tasks becomes a swappable **adapter** (a template users or Claude Code adapt); the gate, report and versions stay fixed in `nh`. Drawn when the τ²-bench adapter is built, not before. See "After B5". |
 | Name | Keep **nano-harness**; the skill is **`/boost-agent`** (says what it acts on). The `nh boost …` commands and `boost/<session>` branches keep the short word. |
 | On hold | Hooks (may return later as something `/boost-agent` can edit), `run()` function contract. |
 
@@ -93,17 +95,17 @@ my-project/
 ## `harness.toml`
 
 ```toml
-agent = "my_agent.agent:agent"        # import path of the Agent object
+agent = "my_agent/agent.py"           # file defining `agent = Agent(...)` (or "...py:name")
 
 [evals]
 tasks  = "evals/tasks.jsonl"
 rubric = "evals/rubric.md"
 checks = "evals/checks.py"            # optional
+required = ["refund_decision"]        # checks that score the run 0 when they fail (optional)
 holdout = 0.3                         # share of tasks hidden from /boost-agent (optional)
 
 [judge]
 model = "anthropic:claude-sonnet-5-5" # user's choice
-# weights: how the rubric score and each check combine (default: equal)
 
 [boost]
 versions  = 5                         # how many changes to try (min 1)
@@ -143,8 +145,9 @@ def check_calls_refund_tool(task, result) -> bool:     # or a float 0–1
 ```
 `result` gives the final text, tool calls and results, history, usage and stop reason.
 
-**Scores:** each run's score = weighted mean of the rubric score and the checks →
-each task's score = mean over its repeats → the version's score = mean over tasks.
+**Scores:** each run's score = mean of the rubric score and the checks, or 0 when a
+`required` check fails → each task's score = mean over its repeats → the version's
+score = mean over tasks.
 
 ## Versions: branch, worktree, tags
 
@@ -179,8 +182,8 @@ Output: `keep` or `reject`, plus the numbers behind it, as text and JSON.
 
 `.nh/runs/<session>/vN/report.md`, kept compact on purpose:
 - overall score, gain vs the best version, cost, tokens, latency
-- the worst visible tasks: input, final answer, judge reasoning, failed checks, and the
-  run as a short trace in the `PrettyTracer` format (tool calls, errors, retries)
+- the worst visible tasks: expected outcome, checks, judge reasoning, and the worst
+  run's transcript (input, tool calls, full tool results, final answer)
 - tool errors and stop reasons (`max_turns`, `max_tokens`…) across all runs
 - hidden tasks: totals only, never their content
 - the history so far: each version, its hypothesis, kept or rejected
@@ -258,14 +261,32 @@ Each has a "done" check; nothing is done without it.
     tasks (`refund-eligible`, and `refund-too-late` through a wording check).
   - Fixed on the way: a bare `Provider` (not `BaseProvider`) didn't get
     `response_format` parsed; a missing SDK now says which extra to install.
-- **B2 — Report + gate.** **Done:** unit tests for the gate on synthetic scores (clear
-  gain, noise, hidden-task regression, 1×1 case); report snapshot test.
+- **B2 — Report + gate.** ✅ (2026-12-11) `nh bench` also writes `report.md`;
+  `nh compare A B` is the gate (exit code 0 keep, 1 reject; `--json`).
+  - Scoring: `[evals] required = [...]` lists checks that score a run 0 when they fail
+    (chosen over weights). The example requires `refund_decision`.
+  - Gate: gain ≥ `[boost] threshold`; the 95% bootstrap interval of the gain above 0
+    (resamples tasks, then each task's runs; skipped for 1 task × 1 run); hidden tasks
+    not worse. Tasks marked `"split": "holdout"` are hidden from the report.
+  - Report: score, tokens, time; every visible task's score; stop reasons, agent
+    errors, required-check failures and tool errors across runs; the 5 worst tasks
+    with expected outcome, checks, judge reasoning and the worst run's full
+    transcript. Example: 116 lines, 5 KB.
+  - Traces hold everything: `run_start` (input, system prompt) and the reply's text
+    and reasoning on `llm_end` were added; tool calls and results were already full.
+    Only the terminal tree (`PrettyTracer`) shortens lines.
+  - Example: two benches of the unchanged agent scored 0.56 and 0.53; the gate
+    rejected the second (interval [-0.08, +0.00]).
+  - Moved on: `nh report` to B3 (it needs versions), cost and latency limits in the
+    gate to B5 (with cost limits); `nh bench`'s terminal output still lists hidden
+    tasks (B5, with holdout).
 - **B3 — Versions.** Worktree session, commit/tag, locked paths, keep/revert.
   **Done:** integration test on a temporary git repo, including a rejected version that
   stays reachable by its tag.
 - **B4 — `/boost-agent` + `nh init`.** **Done:** `/boost-agent` on the example runs 3 versions end to
   end on its own and leaves a branch, tags and a summary.
-- **B5 — Polish.** README, cost limits, holdout, `nh init` starter text.
+- **B5 — Polish.** README, cost limits, holdout (`holdout = 0.3`, and hiding hidden
+  tasks from `nh bench`'s terminal output), `nh init` starter text.
 
 **Later:** per-task setup/teardown for tools with side effects, a plain `run()` agent
 contract, cookbooks (`nh init --template ...`), trying several candidates in parallel,
@@ -279,6 +300,24 @@ submissions.
 - Plug our `Agent` into τ²-bench through an adapter (its own user simulator and
   environment run as-is), so `nh bench` can run an external benchmark, not only
   `tasks.jsonl`.
+- **The adapter boundary (decided 2026-12-11):**
+  ```
+  swappable: the adapter                fixed: inside nh
+  tasks → run the agent → score  ──►  results.json  ──►  gate · report · versions
+  ```
+  - Adapter: runs and scores each task and writes the standard `results.json` (per run:
+    score 0–1, transcript, free-form `details`). Today's tasks.jsonl + rubric + checks
+    becomes the default adapter; τ²-bench is the second. Offered as a template that
+    users or Claude Code adapt, since each benchmark really differs.
+  - Gate: stays fixed, tested code; it's the referee. Per-project copies would mean
+    "kept" differs between projects, fixes wouldn't reach them, and it's more to read
+    before a first boost. Benchmark differences are settings: threshold, and the
+    metric (mean, or τ²-bench's pass^k).
+  - Report: same general sections everywhere; each adapter's `details` (e.g. the
+    database diff, missing actions) shown per run. Claude Code can still read
+    `results.json` and `traces.jsonl` directly.
+  - Why not now: with one benchmark the boundary would be a guess; B3 and B4 only
+    call "bench" and "compare", so they don't depend on it.
 - Fair play: `/boost-agent` edits only our agent; environment, policy, grader and user
   simulator are untouched; report results on held-out tasks.
 - Measure ease of use too: commands, files and time from install to a boosted result.
@@ -293,9 +332,4 @@ submissions.
   prices in `harness.toml`, a built-in price table, or a token budget instead.
 - **Holdout default:** 0.3, or none unless the user asks?
 - **Benchmark concurrency:** how many tasks run at once, and handling rate limits.
-- **Score weights:** equal weights let a trivial check hide a serious failure: in the
-  example, a wrongful refund (judge 0, refund check 0) still scored 0.33 because
-  "mentions 30" passed. Options: weights in `harness.toml`, or "required" checks that
-  zero the run when they fail. Decide in B2.
-- **Report size:** how much of each failing trace Claude Code sees.
 - **Tools with side effects:** when to add setup/teardown (B5 or later).

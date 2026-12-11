@@ -80,6 +80,7 @@ def make_project(
     judge_reply: str | None = '{"reasoning": "fine", "score": 0.5}',
     checks: str | None = CHECKS,
     extra: str = "",
+    evals_extra: str = "",
 ) -> Path:
     """Write a small project (agent, evals, harness.toml); return the config path."""
     module = f"agent_{uuid.uuid4().hex[:8]}"  # unique: modules are cached by name
@@ -87,7 +88,7 @@ def make_project(
     (tmp_path / "tasks.jsonl").write_text(
         "\n".join(json.dumps(t) for t in tasks), encoding="utf-8"
     )
-    evals = 'tasks = "tasks.jsonl"\n'
+    evals = 'tasks = "tasks.jsonl"\n' + evals_extra
     if checks is not None:
         (tmp_path / "checks.py").write_text(checks, encoding="utf-8")
         evals += 'checks = "checks.py"\n'
@@ -100,7 +101,7 @@ def make_project(
         judge_section = f'[judge]\nmodel = "{prefix}:m"\n'
     config = tmp_path / "harness.toml"
     config.write_text(
-        f'agent = "{module}:agent"\n\n[evals]\n{evals}\n{judge_section}\n{extra}',
+        f'agent = "{module}.py"\n\n[evals]\n{evals}\n{judge_section}\n{extra}',
         encoding="utf-8",
     )
     return config
@@ -111,13 +112,18 @@ def make_project(
 
 def test_load_config(tmp_path):
     path = make_project(
-        tmp_path, [{"id": "a", "input": "hi"}], extra="[boost]\nrepeats = 3\n"
+        tmp_path,
+        [{"id": "a", "input": "hi"}],
+        extra="[boost]\nrepeats = 3\nthreshold = 0.1\n",
+        evals_extra='required = ["answered"]\n',
     )
     config = load_config(path)
     assert config.root == tmp_path.resolve()
     assert config.tasks == tmp_path.resolve() / "tasks.jsonl"
     assert config.repeats == 3
     assert config.concurrency == 4
+    assert config.threshold == 0.1
+    assert config.required == ["answered"]
     assert load_agent(config).max_retries == 0
 
 
@@ -125,12 +131,20 @@ def test_load_config(tmp_path):
     ("toml", "message"),
     [
         ('[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"', "missing `agent"),
-        ('agent = "m:a"\n[evals]\nchecks = "checks.py"', "missing `tasks`"),
-        ('agent = "m:a"\n[evals]\ntasks = "tasks.jsonl"', "needs a `rubric`"),
-        ('agent = "m:a"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"', "[judge]"),
+        ('agent = "agent.py"\n[evals]\nchecks = "checks.py"', "missing `tasks`"),
+        ('agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"', "needs a `rubric`"),
         (
-            'agent = "m:a"\n[evals]\ntasks = "nope.jsonl"\nchecks = "checks.py"',
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"',
+            "[judge]",
+        ),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "nope.jsonl"\nchecks = "checks.py"',
             "not found",
+        ),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"\n'
+            'required = ["x"]\n[judge]\nmodel = "a:b"',
+            "need a `checks` file",
         ),
     ],
 )
@@ -142,13 +156,39 @@ def test_load_config_errors(tmp_path, toml, message):
         load_config(tmp_path / "harness.toml")
 
 
-def test_load_agent_must_be_an_agent(tmp_path):
-    (tmp_path / "notagent.py").write_text("agent = 42\n", encoding="utf-8")
-    path = make_project(tmp_path, [{"id": "a", "input": "hi"}])
-    config = load_config(path)
-    config.agent = "notagent:agent"
-    with pytest.raises(ValueError, match="not an Agent"):
-        load_agent(config)
+def test_load_agent_from_a_file_in_a_package(tmp_path):
+    package = f"pkg_{uuid.uuid4().hex[:8]}"  # unique: modules are cached by name
+    (tmp_path / package).mkdir()
+    (tmp_path / package / "tools.py").write_text("RETRIES = 3\n", encoding="utf-8")
+    (tmp_path / package / "agent.py").write_text(
+        "from nano_harness import Agent\n"
+        f"from {package}.tools import RETRIES\n"  # resolves from the project folder
+        "support = Agent(model='fake:m', max_retries=RETRIES)\n",
+        encoding="utf-8",
+    )
+    config = load_config(make_project(tmp_path, [{"id": "a", "input": "hi"}]))
+    config.agent = f"{package}/agent.py:support"
+    assert load_agent(config).max_retries == 3
+
+
+def test_load_agent_errors(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    config = load_config(make_project(project, [{"id": "a", "input": "hi"}]))
+    not_agent = f"notagent_{uuid.uuid4().hex[:8]}"
+    (project / f"{not_agent}.py").write_text("agent = 42\n", encoding="utf-8")
+    (tmp_path / "outside.py").write_text("agent = 42\n", encoding="utf-8")
+    cases = {
+        "missing.py": "no Python file",
+        "tasks.jsonl": "no Python file",
+        "../outside.py": "outside the project folder",
+        config.agent + ":nope": "has no variable `nope`",
+        f"{not_agent}.py": "is a int, not an Agent",
+    }
+    for agent, message in cases.items():
+        config.agent = agent
+        with pytest.raises(ValueError, match=message):
+            load_agent(config)
 
 
 # --- tasks and checks ---
@@ -241,12 +281,55 @@ async def test_bench_scores_saves_results_and_traces(tmp_path):
     saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
     assert saved["score"] == result.score
     assert saved["repeats"] == 2
+    assert saved["hidden"] == []
+    assert (out / "report.md").read_text(encoding="utf-8").startswith("# Bench report")
     assert saved["tasks"]["long"]["runs"][0]["checks"] == {"answered": 1.0, "long": 1.0}
 
     events = [
         json.loads(line) for line in (out / "traces.jsonl").open(encoding="utf-8")
     ]
     assert events and all("task_id" in e for e in events)
+
+
+async def test_bench_required_check_zeroes_the_run(tmp_path):
+    tasks = [
+        {"id": "short", "input": "hi"},  # `long` doesn't apply: scored as usual
+        {"id": "too-short", "input": "hi", "long": True},  # `long` fails
+    ]
+    config = load_config(
+        make_project(tmp_path, tasks, evals_extra='required = ["long"]\n')
+    )
+    result = await bench(config, tmp_path / "out")
+    assert result.task_scores == {"short": 0.75, "too-short": 0.0}
+    run = next(r for r in result.runs if r.task_id == "too-short")
+    assert run.checks == {"answered": 1.0, "long": 0.0}
+    assert run.judge_score == 0.5  # still graded, for the report
+
+
+async def test_bench_rejects_unknown_required_check(tmp_path):
+    config = load_config(
+        make_project(
+            tmp_path, [{"id": "a", "input": "hi"}], evals_extra='required = ["nope"]\n'
+        )
+    )
+    with pytest.raises(ValueError, match=r"required checks not found: nope \(checks"):
+        await bench(config, tmp_path / "out")
+
+
+async def test_bench_lists_hidden_tasks(tmp_path):
+    tasks = [
+        {"id": "seen", "input": "hi"},
+        {"id": "unseen", "input": "secret question", "split": "holdout"},
+    ]
+    config = load_config(make_project(tmp_path, tasks))
+    out = tmp_path / "out"
+    result = await bench(config, out)
+    assert result.hidden == ["unseen"]
+    assert "unseen" in result.task_scores  # still part of the score
+    saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    assert saved["hidden"] == ["unseen"]
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "unseen" not in report and "secret question" not in report
 
 
 async def test_bench_filters_tasks(tmp_path):

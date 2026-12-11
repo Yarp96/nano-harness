@@ -1,11 +1,13 @@
 """`nh bench`: run every task `repeats` times, score each run, save the results.
 
-A run's score is the mean of its checks (that apply) and the judge's score.
-A task's score is the mean over its repeats; the overall score is the mean over tasks.
+A run's score is the mean of its checks (that apply) and the judge's score, or 0
+if a `required` check fails. A task's score is the mean over its repeats; the
+overall score is the mean over tasks.
 A run where the agent fails (rate limits after retries, a provider error, a timeout)
 scores 0: it didn't do the task. A run that can't be scored (the judge's reply is
 unusable) has no score. Setup problems (a missing SDK, a rejected API key, a bug
 outside the agent's tools) stop the whole bench instead of scoring every run 0.
+Tasks marked `"split": "holdout"` are hidden: the report shows only their total.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from pathlib import Path
 from nano_harness import tracing
 from nano_harness.boost.config import Config, load_agent
 from nano_harness.boost.judge import judge
+from nano_harness.boost.report import write_report
 from nano_harness.boost.tasks import Check, load_checks, load_tasks
 from nano_harness.errors import AuthError, HarnessError
 from nano_harness.loop import Agent
@@ -39,6 +42,7 @@ class RunRecord:
     judge_reasoning: str | None = None
     answer: str = ""
     transcript: str = ""
+    tool_errors: list[str] = field(default_factory=list)  # "tool: message"
     stop_reason: str | None = None
     turns: int = 0
     duration: float = 0.0
@@ -56,6 +60,7 @@ class BenchResult:
     judge_usage: Usage
     duration: float
     out_dir: Path
+    hidden: list[str] = field(default_factory=list)  # ids of the hidden tasks
 
 
 async def bench(
@@ -81,6 +86,12 @@ async def bench(
     if limit is not None:
         tasks = tasks[:limit]
     checks = load_checks(config.checks) if config.checks else {}
+    missing = [name for name in config.required if name not in checks]
+    if missing:
+        raise ValueError(
+            f"required checks not found: {', '.join(missing)}"
+            f" (checks: {', '.join(checks)})"
+        )
     rubric = config.rubric.read_text(encoding="utf-8") if config.rubric else None
     repeats = repeats or config.repeats
 
@@ -119,8 +130,10 @@ async def bench(
         judge_usage=sum((r.judge_usage for r in runs), Usage()),
         duration=time.monotonic() - start,
         out_dir=out_dir,
+        hidden=[t["id"] for t in tasks if t.get("split") == "holdout"],
     )
     _save(result, config, started, repeats)
+    write_report(result, tasks, config.required)
     return result
 
 
@@ -148,6 +161,9 @@ async def _run_task(
         if result is not None:
             record.answer = result.text
             record.transcript = transcript(result.history)
+            record.tool_errors = [
+                f"{r.name}: {r.content}" for r in result.tool_results if r.is_error
+            ]
             record.stop_reason = result.stop_reason
             record.turns = result.turns_used
             record.usage = result.usage
@@ -182,6 +198,8 @@ async def _run_task(
         if record.judge_score is not None:
             parts.append(record.judge_score)
         record.score = _mean(parts)
+        if any(record.checks.get(name, 1.0) < 1.0 for name in config.required):
+            record.score = 0.0  # a required check failed
     return record
 
 
@@ -199,6 +217,7 @@ def _save(result: BenchResult, config: Config, started: str, repeats: int) -> No
         "agent": config.agent,
         "judge_model": config.judge_model,
         "repeats": repeats,
+        "hidden": result.hidden,
         "started": started,
         "duration": round(result.duration, 1),
         "usage": {"agent": asdict(result.usage), "judge": asdict(result.judge_usage)},

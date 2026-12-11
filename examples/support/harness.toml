@@ -1,12 +1,13 @@
-# Example /boost-agent setup (read by `nh`, coming in milestone B1).
+# Example /boost-agent setup, read by `nh`.
 # Paths are relative to this file.
 
-agent = "support_agent.agent:agent"
+agent = "support_agent/agent.py"
 
 [evals]
 tasks  = "evals/tasks.jsonl"
 rubric = "evals/rubric.md"
 checks = "evals/checks.py"
+required = ["refund_decision"]        # a wrong refund decision scores the run 0
 
 [judge]
 model = "openai:gpt-6-luna"           # same cheap model as the agent
