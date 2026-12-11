@@ -127,6 +127,47 @@ class RunResult:
     def text(self) -> str:
         return self.message.text
 
+    @property
+    def tool_calls(self) -> list[ToolCall]:
+        """Every tool call the model made during the run, in order."""
+        return [p for m in self.history for p in m.parts if isinstance(p, ToolCall)]
+
+    @property
+    def tool_results(self) -> list[ToolResult]:
+        """Every tool result sent back to the model, in order."""
+        return [p for m in self.history for p in m.parts if isinstance(p, ToolResult)]
+
+
+def transcript(messages: list[Message], limit: int | None = None) -> str:
+    """A readable text version of a conversation, e.g. for an LLM judge or a report:
+
+        user: where is my order A-1003?
+        assistant → lookup_order(order_id='A-1003')
+        tool lookup_order: {"status": "in transit"}
+        assistant: It's in transit and arrives Friday.
+
+    Reasoning is left out. `limit` shortens each entry to that many characters.
+    """
+    lines = []
+    for m in messages:
+        for p in m.parts:
+            if isinstance(p, TextPart):
+                line = f"{m.role}: {p.text}"
+            elif isinstance(p, ToolCall):
+                args = ", ".join(f"{k}={v!r}" for k, v in p.arguments.items())
+                line = f"assistant → {p.name}({args})"
+            elif isinstance(p, ToolResult):
+                error = " (error)" if p.is_error else ""
+                line = f"tool {p.name}{error}: {p.content}"
+            elif isinstance(p, ImagePart):
+                line = f"{m.role}: [image]"
+            else:
+                continue
+            if limit is not None and len(line) > limit:
+                line = line[: limit - 1] + "…"
+            lines.append(line)
+    return "\n".join(lines)
+
 
 # --- JSON-safe (de)serialization of conversation history ---
 

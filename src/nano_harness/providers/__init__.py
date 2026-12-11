@@ -79,7 +79,13 @@ def _lazy(module: str, cls: str) -> Callable[..., Provider]:
     """Factory that imports the adapter (and its SDK) only when first used."""
 
     def factory(**kwargs: Any) -> Provider:
-        mod = importlib.import_module(f"nano_harness.providers.{module}")
+        try:
+            mod = importlib.import_module(f"nano_harness.providers.{module}")
+        except ModuleNotFoundError as exc:
+            raise ImportError(
+                f"The {module} provider needs its SDK ({exc.name} is missing): "
+                f'install "nano-harness[{module}]"'
+            ) from exc
         return getattr(mod, cls)(**kwargs)
 
     return factory

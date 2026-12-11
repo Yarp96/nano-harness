@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from nano_harness import tracing
+from nano_harness import loop, tracing
 from nano_harness.errors import ProviderError, RateLimitError
 from nano_harness.events import Final, LLMEnd, LLMStart
 from nano_harness.loop import Agent, generate
@@ -12,6 +12,12 @@ from nano_harness.providers.fake import FakeProvider, make_response
 from nano_harness.tools import tool
 
 # --- helpers ---
+
+
+@pytest.fixture(autouse=True)
+def _instant_retries(monkeypatch):
+    # Real retry waits start at 1s; unit tests don't need to wait
+    monkeypatch.setattr(loop, "RETRY_BASE_DELAY", 0.0)
 
 
 @tool
@@ -480,3 +486,113 @@ async def test_agent_other_stop_reason_is_end_turn():
     provider = FakeProvider(responses=[make_response(text="ok", stop_reason="other")])
     result = await Agent(model=provider).run("hi")
     assert result.stop_reason == "end_turn"
+
+
+# --- retry waits ---
+
+
+async def test_retry_waits_grow_and_follow_retry_after(monkeypatch):
+    monkeypatch.setattr(loop, "RETRY_BASE_DELAY", 1.0)
+    waits: list[float] = []
+
+    async def fake_sleep(delay):
+        waits.append(delay)
+
+    monkeypatch.setattr(loop.asyncio, "sleep", fake_sleep)
+    errors = [
+        RateLimitError("429"),  # no hint: 1s * jitter
+        RateLimitError("429", retry_after=5),  # provider asks for 5s
+        RateLimitError("429", retry_after=600),  # capped
+    ]
+
+    @dataclass
+    class Limited:
+        name: str = "limited"
+
+        async def complete(self, req: Request) -> Response:
+            if errors:
+                raise errors.pop(0)
+            return make_response(text="ok")
+
+    resp = await generate(Limited(), "hi", max_retries=3)
+    assert resp.text == "ok"
+    assert 0.5 <= waits[0] <= 1.0
+    assert waits[1:] == [5, loop.RETRY_MAX_DELAY]
+
+
+# --- failures keep the partial result ---
+
+
+class CollectorTracer:
+    def __init__(self):
+        self.events: list[dict] = []
+
+    def on_event(self, event: dict) -> None:
+        self.events.append(event)
+
+
+@dataclass
+class FailsOnSecondCall:
+    name: str = "fails"
+    calls: int = 0
+
+    async def complete(self, req: Request) -> Response:
+        self.calls += 1
+        if self.calls == 2:
+            raise ProviderError("server down")
+        return make_response(
+            tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})],
+            stop_reason="tool_use",
+        )
+
+
+async def test_failed_run_error_carries_partial_result():
+    tracer = CollectorTracer()
+    tracing.set_tracer(tracer)
+    agent = Agent(model=FailsOnSecondCall(), tools=[add], max_retries=0)
+
+    with pytest.raises(ProviderError, match="server down") as info:
+        await agent.run("1+2?")
+
+    partial = info.value.result
+    assert partial.stop_reason == "error"
+    assert partial.turns_used == 2
+    assert [m.role for m in partial.history] == ["user", "assistant", "user"]
+    assert partial.usage == Usage(input_tokens=10, output_tokens=5)
+    assert [c.name for c in partial.tool_calls] == ["add"]
+    run_end = [e for e in tracer.events if e["type"] == "run_end"][-1]
+    assert run_end["stop_reason"] == "error"
+    assert run_end["error"] == "server down"
+    tracing.set_tracer(None)
+
+
+async def test_timeout_carries_partial_result_and_applies_to_chat():
+    @dataclass
+    class Slow:
+        name: str = "slow"
+
+        async def complete(self, req: Request) -> Response:
+            await asyncio.sleep(10)
+            return make_response(text="late")
+
+    chat = Agent(model=Slow(), timeout=0.05).chat()
+    with pytest.raises(ProviderError, match="timed out") as info:
+        await chat.send("hi")
+    assert info.value.result.stop_reason == "error"
+    assert chat.history == []  # a failed message is not added to the chat
+
+
+async def test_generate_parses_structured_output_for_a_bare_provider():
+    @dataclass
+    class City:
+        name: str
+
+    @dataclass
+    class Bare:  # implements only the Provider protocol, not BaseProvider
+        name: str = "bare"
+
+        async def complete(self, req: Request) -> Response:
+            return make_response(text='{"name": "Oslo"}')
+
+    resp = await generate(Bare(), "hi", response_format=City)
+    assert resp.parsed == City(name="Oslo")

@@ -184,6 +184,10 @@ chat.history = load_messages(json.load(open("chat.json")))
 The history can be continued on any provider; reasoning data from a different
 provider is dropped automatically.
 
+`transcript(history)` turns a history into readable text (messages, tool calls and
+results), e.g. to show a run to an LLM judge. `result.tool_calls` and
+`result.tool_results` list every tool call and result of a run.
+
 ## Errors
 
 Provider errors are mapped to the same types for all providers, in
@@ -191,6 +195,10 @@ Provider errors are mapped to the same types for all providers, in
 (bad request or unknown model) and `ProviderError` (server errors, timeouts), all
 subclasses of `HarnessError`. Tool errors don't raise: they are sent back to the
 model as a `ToolResult` with `is_error=True`.
+
+When an agent run fails (an error after retries, or `timeout`), the error's `result`
+holds what happened so far: the history, the tokens used and `stop_reason="error"`.
+Retries wait 1s, 2s, 4s… (capped at 30s), or as long as the provider asks.
 
 ## Adding a provider
 

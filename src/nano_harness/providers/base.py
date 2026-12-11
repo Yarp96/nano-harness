@@ -66,7 +66,10 @@ class BaseProvider(ABC):
 
     def map_error(self, exc: Exception) -> HarnessError:
         """Map an SDK exception (one of `sdk_errors`) to a HarnessError."""
-        return error_from_status(status_of(exc), str(exc))
+        error = error_from_status(status_of(exc), str(exc))
+        if isinstance(error, RateLimitError):
+            error.retry_after = retry_after_of(exc)
+        return error
 
     async def complete(self, req: Request) -> Response:
         kwargs = self.build_request(req)
@@ -101,6 +104,19 @@ def error_from_status(status: int | None, message: str) -> HarnessError:
     if status in (400, 404):
         return InvalidRequestError(message)
     return ProviderError(message)
+
+
+def retry_after_of(exc: Exception) -> float | None:
+    """Seconds to wait from the response's retry-after headers, if any."""
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    if not headers:
+        return None
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        try:
+            return float(headers[name]) * scale
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
 
 
 def normalize_stop(

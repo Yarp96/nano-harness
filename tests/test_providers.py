@@ -27,6 +27,7 @@ from nano_harness.providers.base import (
     image_source,
     normalize_stop,
     parse_structured,
+    retry_after_of,
     status_of,
 )
 
@@ -274,3 +275,40 @@ def test_parse_structured_rejects_wrong_types(data):
 
 def test_parse_structured_rejects_wrong_nested_type():
     assert parse_structured('{"id": "1", "items": [{"name": "a"}]}', Order) is None
+
+
+# --- retry-after from SDK errors ---
+
+
+class _Response:
+    def __init__(self, headers):
+        self.headers = headers
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"retry-after": "3"}, 3.0),
+        ({"retry-after-ms": "1500", "retry-after": "2"}, 1.5),
+        ({"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}, None),  # date form
+        ({}, None),
+    ],
+)
+def test_retry_after_of(headers, expected):
+    exc = SDKError(429)
+    exc.response = _Response(headers)
+    assert retry_after_of(exc) == expected
+
+
+def test_retry_after_of_without_response():
+    assert retry_after_of(SDKError(429)) is None
+
+
+async def test_rate_limit_error_carries_retry_after():
+    exc = SDKError(429)
+    exc.response = _Response({"retry-after": "4"})
+    p = DummyProvider()
+    p.next = exc
+    with pytest.raises(RateLimitError) as info:
+        await p.complete(Request(model="m"))
+    assert info.value.retry_after == 4.0

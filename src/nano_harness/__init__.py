@@ -2,7 +2,7 @@
 
 from nano_harness import tracing
 from nano_harness.loop import Agent, generate
-from nano_harness.messages import dump_messages, load_messages
+from nano_harness.messages import dump_messages, load_messages, transcript
 from nano_harness.tools import tool
 
 __all__ = [
@@ -12,4 +12,5 @@ __all__ = [
     "load_messages",
     "tool",
     "tracing",
+    "transcript",
 ]

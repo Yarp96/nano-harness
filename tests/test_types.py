@@ -113,3 +113,59 @@ def test_dump_load_roundtrip_all_part_types():
     data = json.loads(json.dumps(dump_messages(history)))  # must be JSON-safe
     assert data[0]["parts"][1]["data"] == {"$bytes": "iVBORw=="}
     assert load_messages(data) == history
+
+
+# --- RunResult.tool_calls / tool_results, transcript() ---
+
+
+def _tool_history():
+    from nano_harness.messages import Message, TextPart, ToolCall, ToolResult
+
+    return [
+        Message(role="user", parts=[TextPart("where is A-1003?")]),
+        Message(
+            role="assistant",
+            parts=[ToolCall(id="c1", name="lookup", arguments={"order": "A-1003"})],
+        ),
+        Message(
+            role="user",
+            parts=[ToolResult(call_id="c1", name="lookup", content="in transit")],
+        ),
+        Message(
+            role="assistant",
+            parts=[ToolCall(id="c2", name="refund", arguments={"order": "A-1003"})],
+        ),
+        Message(
+            role="user",
+            parts=[
+                ToolResult(call_id="c2", name="refund", content="no", is_error=True)
+            ],
+        ),
+        Message(role="assistant", parts=[TextPart("It's in transit.")]),
+    ]
+
+
+def test_run_result_tool_calls_and_results():
+    from nano_harness.messages import Message, RunResult
+
+    history = _tool_history()
+    r = RunResult(message=Message(role="assistant"), history=history)
+    assert [c.name for c in r.tool_calls] == ["lookup", "refund"]
+    assert [(t.name, t.is_error) for t in r.tool_results] == [
+        ("lookup", False),
+        ("refund", True),
+    ]
+
+
+def test_transcript():
+    from nano_harness.messages import transcript
+
+    assert transcript(_tool_history()) == (
+        "user: where is A-1003?\n"
+        "assistant → lookup(order='A-1003')\n"
+        "tool lookup: in transit\n"
+        "assistant → refund(order='A-1003')\n"
+        "tool refund (error): no\n"
+        "assistant: It's in transit."
+    )
+    assert transcript(_tool_history(), limit=12).splitlines()[0] == "user: where…"
