@@ -236,4 +236,5 @@ src/nano_harness/
   providers/   base.py  anthropic.py  openai.py  google.py  fake.py
 ```
 
-Design decisions and the roadmap are in [plan.md](plan.md).
+The project plan is in [plan.md](plan.md); the library's design decisions are in
+[docs/runtime-design.md](docs/runtime-design.md).
