@@ -25,6 +25,8 @@ class Config:
     repeats: int = 1  # runs per task
     concurrency: int = 4  # runs at the same time
     threshold: float = 0.05  # score gain needed to keep a version
+    versions: int = 3  # changes a boost session may try
+    editable: list[str] = field(default_factory=list)  # paths /boost-agent may change
 
 
 def load_config(path: str | Path = CONFIG_FILE) -> Config:
@@ -55,6 +57,8 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         repeats=int(boost.get("repeats", 1)),
         concurrency=int(boost.get("concurrency", 4)),
         threshold=float(boost.get("threshold", 0.05)),
+        versions=int(boost.get("versions", 3)),
+        editable=list(boost.get("editable", [])),
     )
 
     if config.rubric is None and config.checks is None:
@@ -66,8 +70,10 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
     for file in (config.tasks, config.rubric, config.checks):
         if file is not None and not file.is_file():
             raise ValueError(f"{path.name}: file not found: {file}")
-    if config.repeats < 1 or config.concurrency < 1:
-        raise ValueError(f"{path.name}: repeats and concurrency must be at least 1")
+    if config.repeats < 1 or config.concurrency < 1 or config.versions < 1:
+        raise ValueError(
+            f"{path.name}: repeats, concurrency and versions must be at least 1"
+        )
     return config
 
 
@@ -88,10 +94,18 @@ def load_agent(config: Config) -> Agent:
 
     # Import it as a module of the project (my_agent/agent.py -> my_agent.agent), so
     # its own imports like `from my_agent.tools import ...` resolve from the project
-    # folder. That folder isn't on sys.path when `nh` runs, hence the insert.
+    # folder. That folder isn't on sys.path when `nh` runs, hence the insert. It goes
+    # first, and the agent's package is imported fresh, so this copy wins over another
+    # one loaded earlier (the main folder vs a boost worktree).
     module_name = ".".join(path.relative_to(config.root).with_suffix("").parts)
-    if str(config.root) not in sys.path:
-        sys.path.insert(0, str(config.root))
+    root = str(config.root)
+    if root in sys.path:
+        sys.path.remove(root)
+    sys.path.insert(0, root)
+    package = module_name.split(".")[0]
+    for loaded in [m for m in sys.modules if m.split(".")[0] == package]:
+        del sys.modules[loaded]
+    importlib.invalidate_caches()  # files may have changed since the last import
     module = importlib.import_module(module_name)
     if not hasattr(module, name):
         raise ValueError(f"agent: {path_text} has no variable `{name}`")

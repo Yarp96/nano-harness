@@ -1,4 +1,4 @@
-"""The `nh` command line: `nh bench` and `nh compare` for now."""
+"""The `nh` command line: bench, compare, report, and boost sessions."""
 
 from __future__ import annotations
 
@@ -12,46 +12,83 @@ from datetime import datetime
 from pathlib import Path
 
 from nano_harness import providers
+from nano_harness.boost import versions
 from nano_harness.boost.config import CONFIG_FILE, load_config
-from nano_harness.boost.gate import Comparison, compare, load_runs
+from nano_harness.boost.gate import compare, format_comparison, load_runs
 from nano_harness.boost.runner import BenchResult, RunRecord, bench
 from nano_harness.errors import AuthError
-
-CHANGES_SHOWN = 10  # tasks listed under "biggest changes" by `nh compare`
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nh", description="nano-harness")
     commands = parser.add_subparsers(dest="command", required=True)
+    config = argparse.ArgumentParser(add_help=False)
+    config.add_argument(
+        "-c", "--config", default=CONFIG_FILE, help="path to harness.toml"
+    )
 
-    b = commands.add_parser("bench", help="run the evals and score the agent")
-    b.add_argument("-c", "--config", default=CONFIG_FILE, help="path to harness.toml")
+    b = commands.add_parser(
+        "bench", parents=[config], help="run the evals and score the agent"
+    )
     b.add_argument("-r", "--repeats", type=int, help="runs per task (overrides config)")
     b.add_argument("-t", "--task", action="append", help="only this task (repeatable)")
     b.add_argument("-n", "--limit", type=int, help="only the first N tasks")
     b.add_argument("--concurrency", type=int, help="runs at the same time")
     b.add_argument("-o", "--out", help="output folder (default: .nh/bench/<time>)")
+    b.set_defaults(run=_bench)
 
     c = commands.add_parser(
-        "compare", help="the gate: keep `after` only if it's clearly better"
+        "compare", parents=[config], help="the gate: keep `after` only if it's better"
     )
     c.add_argument("before", help="baseline bench folder (or its results.json)")
     c.add_argument("after", help="candidate bench folder (or its results.json)")
-    c.add_argument("-c", "--config", default=CONFIG_FILE, help="path to harness.toml")
     c.add_argument("--threshold", type=float, help="gain needed (overrides config)")
     c.add_argument("--json", action="store_true", help="print the result as JSON")
+    c.set_defaults(run=_compare)
+
+    r = commands.add_parser(
+        "report", parents=[config], help="print a boost version's report"
+    )
+    r.add_argument("version", nargs="?", help="e.g. v2 (default: the latest)")
+    r.set_defaults(run=_report)
+
+    boost = commands.add_parser(
+        "boost", help="improve the agent, one version at a time"
+    )
+    steps = boost.add_subparsers(dest="step", required=True)
+    s = steps.add_parser(
+        "start", parents=[config], help="branch + worktree, then bench the baseline"
+    )
+    s.add_argument("--name", help="session name (default: the date and time)")
+    s.set_defaults(run=_boost_start)
+    m = steps.add_parser(
+        "commit", parents=[config], help="commit the worktree's changes as a version"
+    )
+    m.add_argument("message", help="what changed and why")
+    m.set_defaults(run=_boost_commit)
+    d = steps.add_parser(
+        "decide", parents=[config], help="bench the new version; keep it if better"
+    )
+    d.set_defaults(run=_boost_decide)
+    f = steps.add_parser(
+        "finish", parents=[config], help="write the summary and close the session"
+    )
+    f.add_argument("--remove-worktree", action="store_true", help="delete its folder")
+    f.set_defaults(run=_boost_finish)
 
     args = parser.parse_args(argv)
     # Task text may contain any character, even when the output is piped
     with contextlib.suppress(AttributeError):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     try:
-        if args.command == "compare":
-            return _compare(args)  # exit code 0: keep, 1: reject
-        return asyncio.run(_bench(args))
+        code = args.run(args)
+        return asyncio.run(code) if asyncio.iscoroutine(code) else code
     except (ValueError, ImportError, AuthError) as exc:  # setup problems
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+
+# --- Commands ---
 
 
 async def _bench(args: argparse.Namespace) -> int:
@@ -76,6 +113,7 @@ async def _bench(args: argparse.Namespace) -> int:
 
 
 def _compare(args: argparse.Namespace) -> int:
+    """Exit code 0: keep, 1: reject."""
     threshold = args.threshold
     if threshold is None:
         threshold = load_config(args.config).threshold
@@ -87,8 +125,71 @@ def _compare(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(asdict(result), indent=1))
     else:
-        _print_comparison(result)
+        print(format_comparison(result))
     return 0 if result.keep else 1
+
+
+def _report(args: argparse.Namespace) -> int:
+    n = int(args.version.lstrip("v")) if args.version else None
+    path = versions.report_path(load_config(args.config), n)
+    print(path.read_text(encoding="utf-8"))
+    return 0
+
+
+async def _boost_start(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    uncommitted = versions.uncommitted_files(config)
+    if uncommitted:
+        shown = ", ".join(uncommitted[:5]) + (" …" if len(uncommitted) > 5 else "")
+        print(f"warning: uncommitted changes aren't part of the session: {shown}\n")
+    try:
+        session, result = await versions.start(config, args.name, on_run=_print_run)
+    finally:
+        await providers.aclose()
+    _print_summary(result)
+    editable = ", ".join(str(session.root / e) for e in config.editable)
+    print(
+        f"\nboost session {session.id}: branch {session.branch}, baseline v0"
+        f"\nworktree: {session.worktree}"
+        f"\n\nnext: edit {editable}"
+        '\nthen: nh boost commit "<what changed and why>"'
+    )
+    return 0
+
+
+def _boost_commit(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    version = versions.commit(config, args.message)
+    print(f"committed v{version.n} ({version.commit[:8]})\nnext: nh boost decide")
+    return 0
+
+
+async def _boost_decide(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    try:
+        decision = await versions.decide(config, on_run=_print_run)
+    finally:
+        await providers.aclose()
+    v, best = decision.version, decision.best
+    if decision.comparison is None:
+        print(f"rejected v{v.n}: {v.error}\nthe branch is back at v{best.n}")
+        return 0
+    assert decision.result is not None
+    _print_summary(decision.result)
+    print(f"\n{format_comparison(decision.comparison)}\n")
+    if v.status == "kept":
+        print(f"kept v{v.n}: the new best")
+    else:
+        print(f"rejected v{v.n}: the branch is back at v{best.n}")
+    return 0
+
+
+def _boost_finish(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    path = versions.finish(config, remove_worktree=args.remove_worktree)
+    print(path.read_text(encoding="utf-8"))
+    print(f"summary: {path}")
+    return 0
 
 
 # --- Output ---
@@ -120,23 +221,6 @@ def _print_summary(result: BenchResult) -> None:
     )
     print(f"results: {result.out_dir / 'results.json'}")
     print(f"report:  {result.out_dir / 'report.md'}")
-
-
-def _print_comparison(c: Comparison) -> None:
-    verdict = "keep" if c.keep else "reject"
-    print(f"{verdict} · score {c.before:.2f} → {c.after:.2f} ({c.gain:+.2f})\n")
-    for rule in c.rules:
-        mark = {True: "✓", False: "✗", None: "-"}[rule.passed]
-        print(f"  {mark} {rule.detail}")
-    for note in c.notes:
-        print(f"  note: {note}")
-    changed = [(t, b, a) for t, (b, a) in c.tasks.items() if a != b]
-    if changed:
-        changed.sort(key=lambda x: -abs(x[2] - x[1]))
-        width = max(len(t) for t, _, _ in changed[:CHANGES_SHOWN])
-        print("\nbiggest changes:")
-        for t, b, a in changed[:CHANGES_SHOWN]:
-            print(f"  {t:<{width}}  {b:.2f} → {a:.2f}  {a - b:+.2f}")
 
 
 if __name__ == "__main__":

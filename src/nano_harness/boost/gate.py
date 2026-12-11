@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 BOOTSTRAP_SAMPLES = 2000
+CHANGES_SHOWN = 10  # tasks listed under "biggest changes"
 
 
 @dataclass
@@ -147,6 +148,24 @@ def load_runs(path: str | Path) -> tuple[dict[str, list[float]], set[str]]:
         for task_id, task in data["tasks"].items()
     }
     return runs, set(data.get("hidden", []))
+
+
+def format_comparison(c: Comparison) -> str:
+    """The verdict, each rule, and the visible tasks that changed most."""
+    verdict = "keep" if c.keep else "reject"
+    lines = [f"{verdict} · score {c.before:.2f} → {c.after:.2f} ({c.gain:+.2f})", ""]
+    for rule in c.rules:
+        mark = {True: "✓", False: "✗", None: "-"}[rule.passed]
+        lines.append(f"  {mark} {rule.detail}")
+    lines += [f"  note: {note}" for note in c.notes]
+    changed = [(t, b, a) for t, (b, a) in c.tasks.items() if a != b]
+    if changed:
+        changed.sort(key=lambda x: -abs(x[2] - x[1]))
+        width = max(len(t) for t, _, _ in changed[:CHANGES_SHOWN])
+        lines += ["", "biggest changes:"]
+        for t, b, a in changed[:CHANGES_SHOWN]:
+            lines.append(f"  {t:<{width}}  {b:.2f} → {a:.2f}  {a - b:+.2f}")
+    return "\n".join(lines)
 
 
 # --- Helpers ---

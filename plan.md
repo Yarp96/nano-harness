@@ -66,7 +66,8 @@ budget. Ready-made cookbooks (support agent, coding agent, RAG agent…) come la
 ## How it works — the user's view
 
 ```bash
-uv tool install nano-harness        # gives the `nh` command (and the library)
+uv add nano-harness                 # the library and the `nh` command, in the project's
+                                    # environment (nh imports the agent and its packages)
 cd my-project
 nh init                             # harness.toml, evals/ starter, installs /boost-agent
 # write evals/tasks.jsonl and evals/rubric.md
@@ -116,7 +117,7 @@ patience  = 3                         # stop after N rejections in a row (option
 max_cost  = 10.0                      # stop when spent; see open questions (optional)
 editable  = ["my_agent/"]             # everything else is locked
 allow_dependencies = false            # may /boost-agent add packages?
-copy = [".env"]                       # untracked files the worktree needs
+copy = ["data/"]                      # untracked files the worktree needs (not built yet)
 ```
 
 ## Evals
@@ -154,8 +155,8 @@ score = mean over tasks.
 - `nh boost start` creates branch `boost/<session>` from `HEAD`, checked out in a
   worktree **next to** the project (`../my-project.boost-<session>/`), so tools like
   pytest don't scan it twice and the user can keep working in the main folder.
-- Files listed in `copy` (e.g. `.env`) are copied in; uv builds the worktree's
-  environment from its cache.
+- Benches run inside the `nh` process (the project's environment and API keys) on the
+  worktree's copy of the agent, so the worktree needs no environment of its own.
 - Each version is a commit tagged `boost/<session>/vN`; `v0` is the baseline.
 - **Rejected:** the tag stays (nothing lost), the branch moves back to the best version.
 - **Kept:** the branch stays on the new version.
@@ -280,9 +281,34 @@ Each has a "done" check; nothing is done without it.
   - Moved on: `nh report` to B3 (it needs versions), cost and latency limits in the
     gate to B5 (with cost limits); `nh bench`'s terminal output still lists hidden
     tasks (B5, with holdout).
-- **B3 — Versions.** Worktree session, commit/tag, locked paths, keep/revert.
-  **Done:** integration test on a temporary git repo, including a rejected version that
-  stays reachable by its tag.
+- **B3 — Versions.** ✅ (2026-12-11) `nano_harness/boost/versions.py`; `nh boost
+  start / commit / decide / finish` and `nh report [vN]`.
+  - Session state in `.nh/runs/<session>/session.json`; one open session at a time;
+    the commands work from the main folder or the worktree. The harness may sit in a
+    subfolder of the repository (the example does).
+  - `commit` refuses: changes outside `editable` (evals, config, other code such as
+    the library), an undecided version, an empty message, a spent `versions` budget.
+    Files aren't locked on disk; the check decides what can become a version.
+    Commits made with plain git are refused too: `commit` and `decide` need the
+    worktree exactly at the expected version, and `finish` checks the branch tip.
+  - Open: the agent runs in the same process as the checks and judge, so a version
+    could tamper with scoring in memory or read hidden tasks. Decide in B4 (run the
+    agent in a separate process, or sandbox it).
+  - `decide` rejects a version whose agent doesn't load without benching it, and
+    refuses uncommitted changes. Every version's report ends with the gate's verdict
+    and the history table; `finish` writes `summary.md` (history, diff stat from v0
+    to the best, review/merge commands).
+  - Safety: `start` needs `harness.toml` committed and `editable` not covering the
+    evals or config, and undoes branch, tag and worktree if the baseline bench fails;
+    `finish --remove-worktree` refuses if it would lose uncommitted work.
+  - `load_agent` puts the project folder first in `sys.path` and imports the agent's
+    package fresh, so one process can bench the main folder and a worktree.
+  - Example, run by hand on this repo: v0 0.55 → v1 0.75 kept (today's date and the
+    refund policy in the prompt); v2 0.71 rejected (one-sentence answers), still at
+    its tag; edits to the rubric and to nano-harness's own gate refused.
+  - Not built: `copy` (untracked files for the worktree; not needed for API keys since
+    benches run in-process), `patience`. Known limit: a src-layout project installed
+    in editable mode may import the main folder's code instead of the worktree's.
 - **B4 — `/boost-agent` + `nh init`.** **Done:** `/boost-agent` on the example runs 3 versions end to
   end on its own and leaves a branch, tags and a summary.
 - **B5 — Polish.** README, cost limits, holdout (`holdout = 0.3`, and hiding hidden
