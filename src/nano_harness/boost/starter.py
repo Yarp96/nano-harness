@@ -24,6 +24,9 @@ tasks  = "evals/tasks.jsonl"          # one task per line: {{"id": ..., "input":
 rubric = "evals/rubric.md"            # what a good answer is, for the judge
 checks = "evals/checks.py"            # optional code checks
 # required = ["answered"]             # checks that score a run 0 when they fail
+# Hidden tasks, never shown to /boost-agent: they catch changes that only fit the
+# tasks it can see. Worth it from about 30 tasks: move some lines into this file.
+# holdout = "evals/holdout.jsonl"
 
 [judge]
 model = "provider:model"              # set it: any "provider:model", e.g. "openai:..."

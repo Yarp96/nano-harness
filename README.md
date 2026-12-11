@@ -1,7 +1,14 @@
 # nano-harness
 
-A tiny async Python agent harness for **Anthropic, OpenAI and Google Gemini** behind
-one interface. No core dependencies; each provider's official SDK is an optional extra.
+**Improve an agent automatically.** You write a few tasks and describe what a good
+answer is; your coding agent (e.g. Claude Code) runs `/boost-agent`, which benchmarks
+the agent, reads why tasks fail, changes the prompt, tool descriptions or tool code,
+and keeps a change only when the score is measurably better. Every version is a git
+commit, kept or not.
+
+The agents are built with nano-harness's small library: async Python, **Anthropic,
+OpenAI and Google Gemini** behind one interface. No core dependencies; each
+provider's official SDK is an optional extra.
 
 - One message format for all providers, so a conversation can start on one provider
   and continue on another
@@ -20,6 +27,91 @@ uv sync --all-extras          # or pick: --extra anthropic / openai / google
 
 Put API keys in `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) and run
 with `uv run --env-file .env ...`.
+
+In your own project (nano-harness isn't on PyPI yet, so from a local clone):
+
+```bash
+uv add --editable "/path/to/nano-harness[openai]"   # the library and the `nh` command
+```
+
+## Boost an agent
+
+```bash
+uv run nh init --agent my_agent/agent.py   # harness.toml, evals/ starter, /boost-agent
+```
+
+1. Write the evals in `evals/` (below) and check `harness.toml`: the judge model and
+   which paths may change (`editable`).
+2. `uv run nh check`, then `uv run nh bench` to see the starting score and its
+   `report.md`.
+3. Commit, then run **`/boost-agent`** in your coding agent.
+
+It works on its own until the budget is used: a branch `boost/<session>` in a git
+worktree next to your project, each change a commit tagged `boost/<session>/vN`,
+each version benchmarked and kept only if it beats the best so far. When it's done,
+review `git diff boost/<session>/v0 boost/<session>` and merge it, or don't.
+
+[`examples/support/`](examples/support) is a support agent with planted weak spots to
+try it on: `/boost-agent` took it from 0.56 to 0.87 in 3 versions.
+
+### Evals
+
+- **`evals/tasks.jsonl`**, one task per line: `id` and `input` (a message to the
+  agent) are required; `expected` describes a good outcome; any other field is passed
+  to the judge and the checks.
+- **`evals/rubric.md`**: what a good answer is. An LLM judge reads it, the task and
+  the whole conversation (tool calls included), and scores the run from 0 to 1.
+- **`evals/checks.py`** (optional): every `check_*(task, result)` function returns
+  True/False, a score from 0 to 1, or `None` when it doesn't apply. Checks listed in
+  `required` score the run 0 when they fail (e.g. a refund that shouldn't happen).
+- **`evals/holdout.jsonl`** (optional): hidden tasks. They count in the score, but
+  `/boost-agent` never sees them, and a version that makes them worse is rejected.
+  Worth it from about 30 tasks.
+
+A run's score is the mean of the judge and the checks; a task's score is the mean of
+its runs; the version's score is the mean of its tasks.
+
+### How a version is kept
+
+`nh boost decide` compares the new version with the best one, task by task. It's
+kept when all three hold:
+
+1. **Gain**: the mean score change reaches `threshold`.
+2. **Not luck**: re-drawing each task's runs, the gain stays above 0 (95% of the
+   time). When changed tasks ran only once, they first run `confirm_runs` more times
+   on both versions. A gain of at least `clear_win` is kept even if luck isn't ruled
+   out.
+3. **Hidden tasks** don't get worse.
+
+### `harness.toml`
+
+| Setting | Default | |
+|---|---|---|
+| `agent` | | the file that defines `agent = Agent(...)` (`file.py:name` for another name) |
+| `[evals]` `tasks`, `rubric`, `checks`, `holdout` | | the eval files; a rubric needs `[judge] model` |
+| `[evals]` `required` | `[]` | checks that score a run 0 when they fail |
+| `[evals]` `timeout` | 300 | seconds one run may take |
+| `[judge]` `model` | | any `"provider:model"` |
+| `[boost]` `editable` | | the paths `/boost-agent` may change; everything else is locked |
+| `[boost]` `versions` | 3 | changes a session may try |
+| `[boost]` `token_budget` | none | tokens a session may use (agent + judge) |
+| `[boost]` `patience` | none | stop after this many rejections in a row |
+| `[boost]` `repeats` | 1 | runs per task; more runs, less noise |
+| `[boost]` `concurrency` | 4 | runs at the same time |
+| `[boost]` `threshold` | 0.05 | score gain needed to keep a version |
+| `[boost]` `clear_win` | 0.10 | a gain this big is kept even if luck isn't ruled out |
+| `[boost]` `confirm_runs` | 2 | extra runs of changed tasks when luck is unclear |
+
+### `nh` commands
+
+| Command | Does |
+|---|---|
+| `nh init [--agent path]` | starter `harness.toml` and `evals/`; installs or updates `/boost-agent` |
+| `nh check` | the agent loads and its tools are valid |
+| `nh bench` | runs the evals: `results.json`, `report.md` and `traces.jsonl` in `.nh/bench/` |
+| `nh compare A B` | the gate between two benches |
+| `nh boost start` / `status` / `commit` / `decide` / `finish` | a session, step by step (what `/boost-agent` runs) |
+| `nh report [vN]` | a version's report |
 
 ## Quick start
 
@@ -238,6 +330,9 @@ Live tests use the smallest current models by default; override with
 src/nano_harness/
   messages.py  errors.py  events.py  tools.py  tracing.py  loop.py  chat.py
   providers/   base.py  anthropic.py  openai.py  google.py  fake.py
+  boost/       the nh command: config.py  tasks.py  runner.py  judge.py  report.py
+               gate.py  versions.py  check.py  starter.py  cli.py  skill/SKILL.md
+examples/support/   an agent with evals, to try /boost-agent on
 ```
 
 The project plan is in [plan.md](plan.md); the library's design decisions are in

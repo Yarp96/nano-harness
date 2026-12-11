@@ -23,7 +23,9 @@ class Config:
     tasks: Path
     rubric: Path | None = None
     checks: Path | None = None
+    holdout: Path | None = None  # hidden tasks: count in the score, never shown
     required: list[str] = field(default_factory=list)  # zero a run if failed
+    timeout: float | None = 300.0  # seconds one run may take (None: no limit)
     judge_model: str | None = None
     repeats: int = 1  # runs per task
     concurrency: int = 4  # runs at the same time
@@ -31,6 +33,8 @@ class Config:
     clear_win: float = 0.10  # a gain this big is kept even if luck isn't ruled out
     confirm_runs: int = 2  # extra runs of changed tasks when luck is unclear (0: off)
     versions: int = 3  # changes a boost session may try
+    token_budget: int | None = None  # tokens a session may use (agent + judge)
+    patience: int | None = None  # stop after this many rejections in a row
     editable: list[str] = field(default_factory=list)  # paths /boost-agent may change
 
 
@@ -57,7 +61,9 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         tasks=root / evals["tasks"],
         rubric=root / evals["rubric"] if "rubric" in evals else None,
         checks=root / evals["checks"] if "checks" in evals else None,
+        holdout=root / evals["holdout"] if "holdout" in evals else None,
         required=list(evals.get("required", [])),
+        timeout=float(evals["timeout"]) if "timeout" in evals else 300.0,
         judge_model=judge.get("model"),
         repeats=int(boost.get("repeats", 1)),
         concurrency=int(boost.get("concurrency", 4)),
@@ -65,22 +71,30 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         clear_win=float(boost.get("clear_win", 0.10)),
         confirm_runs=int(boost.get("confirm_runs", 2)),
         versions=int(boost.get("versions", 3)),
+        token_budget=int(boost["token_budget"]) if "token_budget" in boost else None,
+        patience=int(boost["patience"]) if "patience" in boost else None,
         editable=list(boost.get("editable", [])),
     )
 
     if config.rubric is None and config.checks is None:
         raise ValueError(f"{path.name}: [evals] needs a `rubric`, `checks`, or both")
+    if config.timeout is not None and config.timeout <= 0:
+        raise ValueError(f"{path.name}: timeout must be more than 0 seconds")
     if config.required and config.checks is None:
         raise ValueError(f"{path.name}: `required` checks need a `checks` file")
     if config.rubric is not None and config.judge_model is None:
         raise ValueError(f'{path.name}: a rubric needs [judge] model = "provider:..."')
-    for file in (config.tasks, config.rubric, config.checks):
+    for file in (config.tasks, config.rubric, config.checks, config.holdout):
         if file is not None and not file.is_file():
             raise ValueError(f"{path.name}: file not found: {file}")
-    if config.repeats < 1 or config.concurrency < 1 or config.versions < 1:
+    counts = [config.repeats, config.concurrency, config.versions, config.patience]
+    if any(n is not None and n < 1 for n in counts):
         raise ValueError(
-            f"{path.name}: repeats, concurrency and versions must be at least 1"
+            f"{path.name}: repeats, concurrency, versions and patience must be"
+            " at least 1"
         )
+    if config.token_budget is not None and config.token_budget < 1:
+        raise ValueError(f"{path.name}: token_budget must be at least 1")
     return config
 
 

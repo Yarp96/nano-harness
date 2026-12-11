@@ -19,6 +19,8 @@ from nano_harness.boost.gate import compare, format_comparison, load_runs
 from nano_harness.boost.runner import BenchResult, RunRecord, bench
 from nano_harness.errors import AuthError
 
+MIN_HIDDEN = 5  # fewer hidden tasks than this: their check means little
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nh", description="nano-harness")
@@ -257,6 +259,9 @@ def _boost_finish(args: argparse.Namespace) -> int:
 def _print_run(r: RunRecord) -> None:
     score = "  -  " if r.score is None else f"{r.score:.2f}"
     mark = "✗" if r.error else "✓"
+    if r.hidden:  # neither its id nor its error: they could reveal the task
+        print(f"  {mark} (hidden task) #{r.repeat}  {score}  {r.duration:.1f}s")
+        return
     note = f"  {r.error[:80]}" if r.error else ""
     print(f"  {mark} {r.task_id} #{r.repeat}  {score}  {r.duration:.1f}s{note}")
 
@@ -267,11 +272,24 @@ def _print_summary(result: BenchResult) -> None:
     failed = sum(r.error is not None for r in result.runs)
     score = "n/a" if result.score is None else f"{result.score:.2f}"
     print(f"\nscore {score}  ({tasks} tasks, {runs} runs, {failed} with errors)\n")
-    width = max(len(t) for t in result.task_scores)
-    ranked = sorted(result.task_scores.items(), key=lambda kv: (kv[1] is None, kv[1]))
+    hidden = set(result.hidden)
+    visible = {t: s for t, s in result.task_scores.items() if t not in hidden}
+    width = max((len(t) for t in visible), default=0)
+    ranked = sorted(visible.items(), key=lambda kv: (kv[1] is None, kv[1]))
     for task_id, task_score in ranked:  # worst first
         shown = "  -" if task_score is None else f"{task_score:.2f}"
         print(f"  {task_id:<{width}}  {shown}")
+    if hidden:
+        scores = [
+            s for t, s in result.task_scores.items() if t in hidden and s is not None
+        ]
+        mean = f"{sum(scores) / len(scores):.2f}" if scores else "-"
+        print(f"  hidden tasks ({len(hidden)})  {mean}")
+        if len(hidden) < MIN_HIDDEN:
+            print(
+                f"  note: with fewer than {MIN_HIDDEN} hidden tasks, the check that"
+                " they don't get worse is weak"
+            )
     a, j = result.usage, result.judge_usage
     print(
         f"\nagent {a.input_tokens:,} in / {a.output_tokens:,} out tokens"

@@ -25,9 +25,7 @@ async def judge(
     model: str, rubric: str, task: dict, result: RunResult
 ) -> tuple[Verdict, Usage]:
     """Score one run. Raises ValueError if the judge's reply can't be parsed."""
-    details = {
-        k: v for k, v in task.items() if k not in ("id", "input", "expected", "split")
-    }
+    details = {k: v for k, v in task.items() if k not in ("id", "input", "expected")}
     sections = [f"## Task\n{task['input']}"]
     if "expected" in task:
         sections.append(f"## Expected outcome\n{task['expected']}")

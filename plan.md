@@ -103,7 +103,8 @@ tasks  = "evals/tasks.jsonl"
 rubric = "evals/rubric.md"
 checks = "evals/checks.py"            # optional
 required = ["refund_decision"]        # checks that score the run 0 when they fail (optional)
-holdout = 0.3                         # share of tasks hidden from /boost-agent (optional)
+holdout = "evals/holdout.jsonl"       # hidden tasks, never shown to /boost-agent (optional)
+timeout = 300                         # seconds one run may take
 
 [judge]
 model = "anthropic:claude-sonnet-5-5" # user's choice
@@ -116,7 +117,7 @@ threshold = 0.05                      # score gain needed to keep a version
 clear_win = 0.10                      # a gain this big is kept even if luck isn't ruled out
 confirm_runs = 2                      # extra runs of changed tasks when luck is unclear
 patience  = 3                         # stop after N rejections in a row (optional)
-max_cost  = 10.0                      # stop when spent; see open questions (optional)
+token_budget = 2_000_000              # tokens a session may use, agent + judge (optional)
 editable  = ["my_agent/"]             # everything else is locked
 allow_dependencies = false            # may /boost-agent add packages?
 copy = ["data/"]                      # untracked files the worktree needs (not built yet)
@@ -134,7 +135,9 @@ agent is the solver; the user provides the other two.
 ```
 - `id` and `input` (a string) are required; `expected` is optional.
 - Any other field is kept as metadata and passed to the judge and checks.
-- `"split": "holdout"` on a task forces it into the hidden set.
+- **Hidden tasks — `evals/holdout.jsonl`** (optional, same format): they count in the
+  score but `nh` never shows them, and the skill says not to open them. The user picks
+  them; worth it from about 30 tasks (`nh` warns below 5 hidden tasks).
 
 **Rubric — `evals/rubric.md`**: free text describing a good answer. The judge model gets
 the task, the agent's final answer and its tool calls, and returns structured output
@@ -235,7 +238,7 @@ what worked, and the final diff against the baseline.
 src/nano_harness/          # runtime library — unchanged
   boost/
     config.py              # harness.toml
-    tasks.py               # load tasks, holdout split
+    tasks.py               # load tasks and checks
     runner.py              # run tasks × repeats, capture traces and usage
     judge.py               # rubric judge + checks → scores
     gate.py                # paired comparison, bootstrap
@@ -275,7 +278,8 @@ Each has a "done" check; nothing is done without it.
     (chosen over weights). The example requires `refund_decision`.
   - Gate: gain ≥ `[boost] threshold`; the 95% bootstrap interval of the gain above 0
     (resamples tasks, then each task's runs; skipped for 1 task × 1 run); hidden tasks
-    not worse. Tasks marked `"split": "holdout"` are hidden from the report.
+    not worse. Tasks marked `"split": "holdout"` are hidden from the report (replaced
+    in B5 by a holdout file).
   - Report: score, tokens, time; every visible task's score; stop reasons, agent
     errors, required-check failures and tool errors across runs; the 5 worst tasks
     with expected outcome, checks, judge reasoning and the worst run's full
@@ -299,8 +303,8 @@ Each has a "done" check; nothing is done without it.
     Commits made with plain git are refused too: `commit` and `decide` need the
     worktree exactly at the expected version, and `finish` checks the branch tip.
   - Open: the agent runs in the same process as the checks and judge, so a version
-    could tamper with scoring in memory or read hidden tasks. Moved to B5 (run the
-    agent in a separate process, or sandbox it).
+    could tamper with scoring in memory or read hidden tasks. Moved to later (run
+    the agent in a separate process, or sandbox it); see the 2026-12-11 decision.
   - `decide` rejects a version whose agent doesn't load without benching it, and
     refuses uncommitted changes. Every version's report ends with the gate's verdict
     and the history table; `finish` writes `summary.md` (history, diff stat from v0
@@ -340,15 +344,33 @@ Each has a "done" check; nothing is done without it.
     redraws runs only, `decide` re-runs changed tasks when there's one run, and a
     gain ≥ `clear_win` (0.10) is kept anyway (your "upper range"). On the real
     results, v2 → v3 is now kept.
-  - The separate-process question (below, B3) moves to B5 with holdout: both are
-    about keeping the evals out of the agent's reach.
-- **B5 — Polish.** README, cost limits, holdout (`holdout = 0.3`, and hiding hidden
-  tasks from `nh bench`'s terminal output), agent isolation (see open questions),
-  `nh init` starter text, `patience`.
+  - Isolation (decided 2026-12-11): the optimizer may read the visible tasks; that's
+    how it diagnoses, and the skill forbids hard-coding them. Overfitting is caught
+    by holdout, which only needs the hidden tasks to stay unseen: `nh` never shows
+    them and the skill says not to open them (a rule, not a lock). Running the agent
+    in a separate process or a sandbox moves to later.
+- **B5 — Polish.** ✅ (2026-12-11)
+  - Cost in tokens (decided): each version records the tokens of its benches (agent +
+    judge, confirmation runs included), shown in the history, `nh boost status` and
+    the summary. `[boost] token_budget` stops the session, checked between versions.
+  - `[boost] patience`: stop after N rejections in a row.
+  - `[evals] timeout` (300 s): a run that hangs fails with its partial transcript
+    instead of blocking the bench.
+  - Holdout (decided: none by default; the user picks the tasks): `[evals] holdout =
+    "evals/holdout.jsonl"`. Hidden tasks count in the score; `nh` prints "(hidden
+    task)" with no id or error, `results.json` keeps only their scores, their details
+    and traces go to a `hidden/` folder, the report shows their total, the skill
+    says not to open them, and `nh` warns below 5. Replaces `"split": "holdout"`.
+  - README: what nano-harness is now, how to boost an agent, evals, how a version is
+    kept, every `harness.toml` setting, the `nh` commands.
+  - `nh init`'s starter suggests a holdout from about 30 tasks.
+  - Fixed the tracing test that left a closed tracer; the live tests pass (69, 3
+    skipped by design) after all the changes since the trace update.
 
 **Later:** per-task setup/teardown for tools with side effects, a plain `run()` agent
 contract, cookbooks (`nh init --template ...`), trying several candidates in parallel,
-hooks as something `/boost-agent` can edit, running in CI.
+hooks as something `/boost-agent` can edit, running in CI, agent isolation (run the
+benchmarked agent in its own process or a sandbox, so its code can't touch scoring).
 
 **After B5 — showcase on a public benchmark: τ²-bench retail.** The Acme example is the
 dev benchmark (cheap, controlled); τ²-bench is the one to show off: the reference
@@ -386,11 +408,7 @@ submissions.
 
 ## Open questions
 
-- **Agent isolation (B5):** the agent runs in the `nh` process; a version could
-  tamper with scoring in memory or read the eval files.
-
-- **Cost limits:** USD needs per-model prices (the runtime only counts tokens). Options:
-  prices in `harness.toml`, a built-in price table, or a token budget instead.
-- **Holdout default:** 0.3, or none unless the user asks?
+- **Cost in dollars:** a display on top of the token counts would need per-model
+  prices (in `harness.toml`, or a built-in table).
 - **Benchmark concurrency:** how many tasks run at once, and handling rate limits.
 - **Tools with side effects:** when to add setup/teardown (B5 or later).

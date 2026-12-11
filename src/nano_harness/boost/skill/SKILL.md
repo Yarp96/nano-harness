@@ -24,6 +24,9 @@ versions), follow them within the rules below. The `versions` budget in
 - Make changes that help every user of the agent, not just the eval tasks. Never put
   task inputs, ids or expected answers into the agent, and never make the agent read
   the eval files.
+- Never open the hidden tasks: the `holdout` file named in `harness.toml`, or any
+  `hidden/` folder of results. They check that your changes help beyond the tasks
+  you can see; reading them defeats that check.
 - Don't touch how the agent is measured: no changes to nano-harness, and no code that
   inspects or alters the benchmark, the checks or the judge.
 - Commit only with `nh boost commit`, never with plain git.

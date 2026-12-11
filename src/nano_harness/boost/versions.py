@@ -47,6 +47,7 @@ class Version:
     status: str  # "baseline", "pending" (not decided yet), "kept" or "rejected"
     score: float | None = None
     error: str | None = None  # why it couldn't be benched (e.g. the agent didn't load)
+    tokens: int = 0  # used to bench it (agent + judge, confirmation runs included)
 
 
 @dataclass
@@ -132,6 +133,7 @@ async def start(
         shutil.rmtree(runs, ignore_errors=True)
         raise
     session.versions[0].score = result.score
+    session.versions[0].tokens = _tokens(result)
     _save(session)
     _append(result.out_dir / "report.md", _history(session))
     return session, result
@@ -148,11 +150,9 @@ def commit(config: Config, message: str) -> Version:
     last = session.versions[-1]
     if last.status == "pending":
         raise ValueError(f"v{last.n} isn't decided yet: run `nh boost decide` first")
-    if len(session.versions) - 1 >= config.versions:
-        raise ValueError(
-            f"All {config.versions} versions of the budget are used:"
-            " run `nh boost finish`"
-        )
+    stop = _why_stop(session, config)
+    if stop is not None:
+        raise ValueError(f"{stop[0].upper()}{stop[1:]}: run `nh boost finish`")
     if not message.strip():
         raise ValueError('Say what changed and why: nh boost commit "<message>"')
     _check_head(session, session.versions[session.best])
@@ -211,17 +211,19 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
         "hidden": hidden_before | hidden_after,
     }
     comparison = compare(before, after, **gate)
+    version.tokens = _tokens(result)
     tasks = comparison.to_confirm
     if tasks and comparison.gain >= config.threshold and config.confirm_runs > 0:
         # Luck can't be measured from one run: run the changed tasks again, on the
         # best version (checked out on the side) and on this one, then decide
         n = config.confirm_runs
-        await _bench_version(
+        confirm_best = await _bench_version(
             session, session.best, out / f"confirm-v{session.best}", tasks, n, on_run
         )
-        await bench(
+        confirm = await bench(
             worktree_config, out / "confirm", task_ids=tasks, repeats=n, on_run=on_run
         )
+        version.tokens += _tokens(confirm_best) + _tokens(confirm)
         for runs, folder in (
             (before, out / f"confirm-v{session.best}"),
             (after, out / "confirm"),
@@ -278,11 +280,13 @@ def finish(config: Config, remove_worktree: bool = False) -> Path:
     baseline = session.versions[0]
     tried = len(session.versions) - 1
     kept = sum(v.status == "kept" for v in session.versions)
+    tokens = sum(v.tokens for v in session.versions)
     lines = [
         f"# Boost session {session.id}",
         "",
         f"**v0 {_score(baseline.score)} → v{best.n} {_score(best.score)}**"
-        f" · {tried} {'version' if tried == 1 else 'versions'} tried, {kept} kept",
+        f" · {tried} {'version' if tried == 1 else 'versions'} tried, {kept} kept"
+        f" · {tokens:,} tokens",
         "",
         _history(session),
         "",
@@ -342,20 +346,24 @@ def status(config: Config) -> str:
     last = session.versions[-1]
     used = len(session.versions) - 1
     best = session.versions[session.best]
+    stop = _why_stop(session, config)
     if last.status == "pending":
         next_step = "nh boost decide"
-    elif used >= config.versions:
-        next_step = "nh boost finish (the budget is used)"
+    elif stop is not None:
+        next_step = f"nh boost finish ({stop})"
     else:
         next_step = 'edit the agent in the worktree, then nh boost commit "<message>"'
     editable = ", ".join(str(session.root / e) for e in config.editable)
+    tokens = f"{sum(v.tokens for v in session.versions):,}"
+    if config.token_budget is not None:
+        tokens += f" of {config.token_budget:,}"
     return "\n".join(
         [
             f"boost session {session.id} · branch {session.branch}",
             f"worktree: {session.worktree}",
             f"editable: {editable}",
             f"versions: {used} of {config.versions} used"
-            f" · best v{best.n} ({_score(best.score)})",
+            f" · tokens: {tokens} · best v{best.n} ({_score(best.score)})",
             "",
             _history(session),
             "",
@@ -414,6 +422,29 @@ def _require_open(config: Config) -> Session:
     return session
 
 
+def _why_stop(session: Session, config: Config) -> str | None:
+    """Why the session can't try another version (a budget is used), or None."""
+    tried = len(session.versions) - 1
+    if tried >= config.versions:
+        return f"all {config.versions} versions of the budget are used"
+    used = sum(v.tokens for v in session.versions)
+    if config.token_budget is not None and used >= config.token_budget:
+        return f"the token budget is used ({used:,} of {config.token_budget:,})"
+    streak = 0  # rejections in a row, newest first
+    for v in reversed(session.versions[1:]):
+        if v.status != "rejected":
+            break
+        streak += 1
+    if config.patience is not None and streak >= config.patience:
+        return f"{streak} rejected in a row (patience: {config.patience})"
+    return None
+
+
+def _tokens(result: BenchResult) -> int:
+    a, j = result.usage, result.judge_usage
+    return a.input_tokens + a.output_tokens + j.input_tokens + j.output_tokens
+
+
 def _worktree_config(session: Session) -> Config:
     """harness.toml as checked out in the worktree: the same settings (it's locked),
     with every path pointing into the worktree."""
@@ -440,7 +471,7 @@ async def _bench_version(
     task_ids: list[str],
     repeats: int,
     on_run: OnRun | None,
-) -> None:
+) -> BenchResult:
     """Bench an earlier version on some tasks, checked out in a temporary worktree."""
     folder = Path(tempfile.mkdtemp(prefix="nh-"))
     checkout = folder / f"v{n}"
@@ -448,7 +479,9 @@ async def _bench_version(
     _git(session.worktree, "worktree", "add", "-q", "--detach", str(checkout), tag)
     try:
         config = load_config(checkout / session.harness / CONFIG_FILE)
-        await bench(config, out, task_ids=task_ids, repeats=repeats, on_run=on_run)
+        return await bench(
+            config, out, task_ids=task_ids, repeats=repeats, on_run=on_run
+        )
     finally:
         _git(session.worktree, "worktree", "remove", "--force", str(checkout))
         shutil.rmtree(folder, ignore_errors=True)
@@ -483,6 +516,7 @@ def _check_editable(config: Config) -> None:
             ' change (e.g. ["my_agent/"])'
         )
     locked = [config.root / CONFIG_FILE, config.tasks, config.rubric, config.checks]
+    locked.append(config.holdout)
     for entry in config.editable:
         path = (config.root / entry).resolve()
         if not path.is_relative_to(config.root):
@@ -565,8 +599,8 @@ def _history(session: Session) -> str:
     lines = [
         "## History",
         "",
-        "| Version | Score | Status | Change |",
-        "|---|---|---|---|",
+        "| Version | Score | Status | Tokens | Change |",
+        "|---|---|---|---|---|",
     ]
     for v in session.versions:
         status = v.status + (" (best)" if v.n == session.best else "")
@@ -574,7 +608,8 @@ def _history(session: Session) -> str:
         if v.error:
             change += f" ({v.error})"
         change = change.replace("|", "\\|")
-        lines.append(f"| v{v.n} | {_score(v.score)} | {status} | {change} |")
+        row = f"| v{v.n} | {_score(v.score)} | {status} | {v.tokens:,} | {change} |"
+        lines.append(row)
     return "\n".join(lines)
 
 

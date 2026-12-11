@@ -22,6 +22,8 @@ from nano_harness.providers.fake import make_response
 
 # The agent under test: answers "answer: <input>", fails on some inputs
 AGENT_MODULE = """
+import asyncio
+
 from nano_harness import Agent
 from nano_harness.errors import AuthError, ProviderError
 from nano_harness.providers.fake import make_response
@@ -35,6 +37,8 @@ class Echo:
             raise ProviderError("server down")
         if text == "bad key":
             raise AuthError("invalid api key")
+        if text == "hang":
+            await asyncio.sleep(60)
         return make_response(text="answer: " + text)
 
 agent = Agent(model=Echo(), max_retries=0)
@@ -81,6 +85,7 @@ def make_project(
     checks: str | None = CHECKS,
     extra: str = "",
     evals_extra: str = "",
+    holdout: list[dict] | None = None,
 ) -> Path:
     """Write a small project (agent, evals, harness.toml); return the config path."""
     module = f"agent_{uuid.uuid4().hex[:8]}"  # unique: modules are cached by name
@@ -89,6 +94,11 @@ def make_project(
         "\n".join(json.dumps(t) for t in tasks), encoding="utf-8"
     )
     evals = 'tasks = "tasks.jsonl"\n' + evals_extra
+    if holdout is not None:
+        (tmp_path / "holdout.jsonl").write_text(
+            "\n".join(json.dumps(t) for t in holdout), encoding="utf-8"
+        )
+        evals += 'holdout = "holdout.jsonl"\n'
     if checks is not None:
         (tmp_path / "checks.py").write_text(checks, encoding="utf-8")
         evals += 'checks = "checks.py"\n'
@@ -124,6 +134,8 @@ def test_load_config(tmp_path):
     assert config.concurrency == 4
     assert config.threshold == 0.1
     assert config.required == ["answered"]
+    assert config.timeout == 300.0
+    assert (config.token_budget, config.patience) == (None, None)
     assert load_agent(config).max_retries == 0
 
 
@@ -145,6 +157,21 @@ def test_load_config(tmp_path):
             'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"\n'
             'required = ["x"]\n[judge]\nmodel = "a:b"',
             "need a `checks` file",
+        ),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"'
+            "\ntimeout = 0",
+            "timeout must be more than 0",
+        ),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"'
+            "\n[boost]\npatience = 0",
+            "patience must be at least 1",
+        ),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"'
+            "\n[boost]\ntoken_budget = 0",
+            "token_budget must be at least 1",
         ),
     ],
 )
@@ -339,20 +366,67 @@ async def test_bench_rejects_unknown_required_check(tmp_path):
         await bench(config, tmp_path / "out")
 
 
-async def test_bench_lists_hidden_tasks(tmp_path):
-    tasks = [
-        {"id": "seen", "input": "hi"},
-        {"id": "unseen", "input": "secret question", "split": "holdout"},
-    ]
-    config = load_config(make_project(tmp_path, tasks))
+async def test_bench_keeps_holdout_tasks_apart(tmp_path):
+    tasks = [{"id": "seen", "input": "hi"}]
+    holdout = [{"id": "unseen", "input": "secret question"}]
+    config = load_config(make_project(tmp_path, tasks, holdout=holdout))
     out = tmp_path / "out"
     result = await bench(config, out)
     assert result.hidden == ["unseen"]
-    assert "unseen" in result.task_scores  # still part of the score
-    saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
-    assert saved["hidden"] == ["unseen"]
+    assert result.task_scores == {"seen": 0.75, "unseen": 0.75}  # both count
+    assert all(r.hidden == (r.task_id == "unseen") for r in result.runs)
+
+    # results.json and traces.jsonl, which the optimizer reads: scores only
+    saved = (out / "results.json").read_text(encoding="utf-8")
+    assert json.loads(saved)["tasks"]["unseen"] == {
+        "score": 0.75,
+        "runs": [{"repeat": 1, "score": 0.75}],
+    }
+    assert "secret question" not in saved
+    traces = (out / "traces.jsonl").read_text(encoding="utf-8")
+    assert "seen" in traces and "unseen" not in traces
     report = (out / "report.md").read_text(encoding="utf-8")
     assert "unseen" not in report and "secret question" not in report
+
+    # Their details are in hidden/
+    hidden = json.loads((out / "hidden" / "results.json").read_text(encoding="utf-8"))
+    assert hidden["tasks"]["unseen"]["runs"][0]["answer"] == "answer: secret question"
+    assert "secret question" in (out / "hidden" / "traces.jsonl").read_text(
+        encoding="utf-8"
+    )
+
+
+async def test_bench_refuses_a_task_in_both_files(tmp_path):
+    tasks = [{"id": "a", "input": "hi"}]
+    config = load_config(make_project(tmp_path, tasks, holdout=tasks))
+    with pytest.raises(ValueError, match=r"in both tasks\.jsonl and holdout\.jsonl: a"):
+        await bench(config, tmp_path / "out")
+
+
+def test_cli_bench_hides_holdout_tasks(tmp_path, capsys):
+    config = make_project(
+        tmp_path, [{"id": "a", "input": "hi"}], holdout=[{"id": "h", "input": "fail"}]
+    )
+    assert main(["bench", "-c", str(config), "-o", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "✗ (hidden task) #1  0.00" in out  # no id, no error text
+    assert "server down" not in out and " h " not in out
+    assert "  hidden tasks (1)  0.00" in out
+    assert "with fewer than 5 hidden tasks" in out
+
+
+async def test_bench_stops_a_run_that_hangs(tmp_path):
+    tasks = [{"id": "stuck", "input": "hang"}, {"id": "ok", "input": "hi"}]
+    config = load_config(
+        make_project(tmp_path, tasks, judge_reply=None, evals_extra="timeout = 0.2\n")
+    )
+    result = await bench(config, tmp_path / "out")
+    stuck = next(r for r in result.runs if r.task_id == "stuck")
+    assert stuck.error == "ProviderError: Agent run timed out after 0.2s"
+    assert stuck.score == 0.0
+    assert stuck.transcript == "user: hang"  # the partial run is kept
+    assert result.task_scores["ok"] == 1.0
+    assert result.duration < 5
 
 
 async def test_bench_replaces_traces_in_the_same_folder(tmp_path):

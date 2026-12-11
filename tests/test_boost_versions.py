@@ -4,6 +4,7 @@ The agent answers with a fake provider and the evals use a code check only, so t
 scores are exact and nothing touches the network.
 """
 
+import re
 import subprocess
 import sys
 import uuid
@@ -54,7 +55,7 @@ def git(cwd, *args):
     return proc.stdout.strip()
 
 
-def make_repo(tmp_path, right=False, editable=None, commit=True):
+def make_repo(tmp_path, right=False, editable=None, commit=True, boost=""):
     """A git repo with the project in a subfolder: repo/proj/harness.toml.
 
     Returns (repo, config path, agent package name).
@@ -75,6 +76,7 @@ def make_repo(tmp_path, right=False, editable=None, commit=True):
         f'agent = "{package}/agent.py"\n\n'
         '[evals]\ntasks = "evals/tasks.jsonl"\nchecks = "evals/checks.py"\n\n'
         f"[boost]\nversions = 3\neditable = {editable!r}\n".replace("'", '"')
+        + boost
     )
     (repo / ".gitignore").write_text(".nh/\n")  # no __pycache__: nh must skip it
     git(repo, "-c", "init.defaultBranch=main", "init", "-q")
@@ -100,7 +102,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert session.harness == "proj"
     assert result.score == 0.0
     assert git(repo, "rev-parse", "boost/s1/v0") == git(repo, "rev-parse", "HEAD")
-    assert "| v0 | 0.00 | baseline (best) | baseline |" in (
+    assert "| v0 | 0.00 | baseline (best) | 60 | baseline |" in (
         runs / "v0" / "report.md"
     ).read_text(encoding="utf-8")
     agent_file = worktree / "proj" / package / "agent.py"
@@ -129,7 +131,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     v1 = versions.commit(config, "Answer the question")
     assert git(repo, "rev-parse", "boost/s1/v1") == v1.commit
     status = versions.status(config)
-    assert "versions: 1 of 3 used · best v0 (0.00)" in status
+    assert "versions: 1 of 3 used · tokens: 60 · best v0 (0.00)" in status
     assert status.endswith("next: nh boost decide")
     assert versions.session_config(config).root == worktree / "proj"  # nh check
     with pytest.raises(ValueError, match="v1 isn't decided yet"):
@@ -175,14 +177,16 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     report = (runs / "v3" / "report.md").read_text(encoding="utf-8")
     assert "## Versus v1, the best so far" in report
     assert "Rejected: the branch is back at v1" in report
-    assert "| v3 | 0.00 | rejected | Answer vaguely |" in report
+    assert "| v3 | 0.00 | rejected | 60 | Answer vaguely |" in report
+    # v1's 4 changed tasks ran twice more on both sides: 60 + 4 x 2 x 2 x 15
+    assert "| v1 | 1.00 | kept (best) | 300 | Answer the question |" in report
 
     # The budget (3 versions) is used up
     agent_file.write_text(AGENT.format(right=True) + "# again\n")
     with pytest.raises(ValueError, match="All 3 versions of the budget are used"):
         versions.commit(config, "One more")
     assert versions.status(config).endswith(
-        "next: nh boost finish (the budget is used)"
+        "next: nh boost finish (all 3 versions of the budget are used)"
     )
     git(worktree, "checkout", "--", f"proj/{package}/agent.py")
 
@@ -200,7 +204,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     git(worktree, "reset", "-q", "--hard", "boost/s1/v1")
 
     summary = versions.finish(config, remove_worktree=True).read_text(encoding="utf-8")
-    assert "**v0 0.00 → v1 1.00** · 3 versions tried, 1 kept" in summary
+    assert "**v0 0.00 → v1 1.00** · 3 versions tried, 1 kept · 420 tokens" in summary
     assert f"proj/{package}/agent.py" in summary  # the diff from v0 to the best
     assert "Merge: `git merge boost/s1`" in summary
     assert not worktree.exists()
@@ -258,6 +262,29 @@ async def test_decide_rejects_a_version_that_crashes(tmp_path):
     with pytest.raises(AuthError):
         await versions.decide(config)
     assert versions.status(config).endswith("next: nh boost decide")
+
+
+@pytest.mark.parametrize(
+    ("boost", "message"),
+    [
+        ("patience = 1\n", "1 rejected in a row (patience: 1)"),
+        ("token_budget = 100\n", "The token budget is used (120 of 100)"),
+    ],
+)
+async def test_session_stops_on_patience_and_token_budget(tmp_path, boost, message):
+    _, config_path, package = make_repo(tmp_path, boost=boost)
+    config = load_config(config_path)
+    await versions.start(config, "s1")  # 60 tokens
+    agent_file = tmp_path / "repo.boost-s1" / "proj" / package / "agent.py"
+    agent_file.write_text(AGENT.format(right=False) + "# no real change\n")
+    versions.commit(config, "Nothing better")
+    assert (await versions.decide(config)).version.status == "rejected"  # 60 more
+    agent_file.write_text(AGENT.format(right=True))
+    with pytest.raises(ValueError, match=re.escape(message)):
+        versions.commit(config, "Too late")
+    assert versions.status(config).endswith(
+        f"next: nh boost finish ({message[0].lower()}{message[1:]})"
+    )
 
 
 async def test_start_undoes_only_what_it_created(tmp_path):

@@ -157,6 +157,7 @@ async def test_jsonl_tracer_valid_json():
             emit("hello", data=42)
 
         tracer.close()
+        set_tracer(None)  # a closed tracer left global breaks later tests
 
         lines = path.read_text().strip().split("\n")
         assert len(lines) == 3  # span_start, hello, span_end

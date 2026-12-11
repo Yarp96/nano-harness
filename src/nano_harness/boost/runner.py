@@ -7,7 +7,8 @@ A run where the agent fails (rate limits after retries, a provider error, a time
 scores 0: it didn't do the task. A run that can't be scored (the judge's reply is
 unusable) has no score. Setup problems (a missing SDK, a rejected API key, a bug
 outside the agent's tools) stop the whole bench instead of scoring every run 0.
-Tasks marked `"split": "holdout"` are hidden: the report shows only their total.
+Tasks in the `holdout` file are hidden: they count in the score, but their details
+go to a `hidden/` folder (results and traces) and the report shows only their total.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +31,8 @@ from nano_harness.loop import Agent
 from nano_harness.messages import RunResult, Usage, transcript
 from nano_harness.providers import resolve
 from nano_harness.tracing import span
+
+HIDDEN_DIR = "hidden"  # the holdout tasks' results and traces, inside a bench folder
 
 
 class CheckError(RuntimeError):
@@ -53,6 +56,7 @@ class RunRecord:
     usage: Usage = field(default_factory=Usage)
     judge_usage: Usage = field(default_factory=Usage)
     error: str | None = None
+    hidden: bool = False  # a holdout task: never shown
 
 
 @dataclass
@@ -78,10 +82,26 @@ async def bench(
 ) -> BenchResult:
     """Run the benchmark and write results.json and traces.jsonl to `out_dir`."""
     agent = load_agent(config)
+    run_limit = config.timeout
+    if run_limit is not None and (agent.timeout is None or agent.timeout > run_limit):
+        # A run that hangs (a stuck tool, a slow provider) fails instead of blocking
+        # the bench; its partial transcript is kept
+        agent = replace(agent, timeout=run_limit)
     for model in (agent.model, config.judge_model):
         if isinstance(model, str):
             resolve(model)  # fail now on a missing SDK, before any output
     tasks = load_tasks(config.tasks)
+    hidden_ids: set[str] = set()
+    if config.holdout is not None:
+        holdout = load_tasks(config.holdout)
+        both = {t["id"] for t in tasks} & {t["id"] for t in holdout}
+        if both:
+            raise ValueError(
+                f"These ids are in both {config.tasks.name} and {config.holdout.name}:"
+                f" {', '.join(sorted(both))}"
+            )
+        tasks += holdout
+        hidden_ids = {t["id"] for t in holdout}
     if task_ids:
         unknown = set(task_ids) - {t["id"] for t in tasks}
         if unknown:
@@ -100,8 +120,7 @@ async def bench(
     repeats = repeats or config.repeats
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "traces.jsonl").unlink(missing_ok=True)  # this bench's events only
-    tracer = tracing.JSONLTracer(str(out_dir / "traces.jsonl"))
+    tracer = _Traces(out_dir, hidden_ids)
     tracing.set_tracer(tracer)
     started = datetime.now().isoformat(timespec="seconds")
     start = time.monotonic()
@@ -110,6 +129,7 @@ async def bench(
     async def run(task: dict, repeat: int) -> RunRecord:
         async with limiter:
             record = await _run_task(agent, task, repeat, checks, config, rubric)
+        record.hidden = task["id"] in hidden_ids
         if on_run is not None:
             on_run(record)
         return record
@@ -135,7 +155,7 @@ async def bench(
         judge_usage=sum((r.judge_usage for r in runs), Usage()),
         duration=time.monotonic() - start,
         out_dir=out_dir,
-        hidden=[t["id"] for t in tasks if t.get("split") == "holdout"],
+        hidden=[t["id"] for t in tasks if t["id"] in hidden_ids],
     )
     _save(result, config, started, repeats)
     write_report(result, tasks, config.required)
@@ -217,6 +237,7 @@ def _mean(values: list[float | None]) -> float | None:
 
 
 def _save(result: BenchResult, config: Config, started: str, repeats: int) -> None:
+    hidden = set(result.hidden)
     data = {
         "score": result.score,
         "agent": config.agent,
@@ -229,10 +250,63 @@ def _save(result: BenchResult, config: Config, started: str, repeats: int) -> No
         "tasks": {
             task_id: {
                 "score": score,
-                "runs": [asdict(r) for r in result.runs if r.task_id == task_id],
+                "runs": _runs(result, task_id, full=task_id not in hidden),
             }
             for task_id, score in result.task_scores.items()
         },
     }
     path = result.out_dir / "results.json"
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    if hidden:  # their details, kept apart from what the optimizer reads
+        data = {
+            "tasks": {
+                task_id: {"score": score, "runs": _runs(result, task_id, full=True)}
+                for task_id, score in result.task_scores.items()
+                if task_id in hidden
+            }
+        }
+        path = result.out_dir / HIDDEN_DIR / "results.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
+
+
+def _runs(result: BenchResult, task_id: str, full: bool) -> list[dict]:
+    """A task's runs for results.json: everything, or only their scores."""
+    runs = [r for r in result.runs if r.task_id == task_id]
+    if full:
+        return [asdict(r) for r in runs]
+    return [{"repeat": r.repeat, "score": r.score} for r in runs]
+
+
+class _Traces:
+    """traces.jsonl, with the hidden tasks' events in hidden/traces.jsonl instead.
+
+    Each bench starts fresh files: a retried bench doesn't mix with an earlier one.
+    """
+
+    def __init__(self, out_dir: Path, hidden_ids: set[str]):
+        self.hidden_ids = hidden_ids
+        visible, hidden = (
+            out_dir / "traces.jsonl",
+            out_dir / HIDDEN_DIR / "traces.jsonl",
+        )
+        for path in (visible, hidden):
+            path.unlink(missing_ok=True)
+        self.visible = tracing.JSONLTracer(str(visible))
+        self.hidden = None
+        if hidden_ids:
+            hidden.parent.mkdir(exist_ok=True)
+            self.hidden = tracing.JSONLTracer(str(hidden))
+
+    def on_event(self, event: dict) -> None:
+        if self.hidden is not None and event.get("task_id") in self.hidden_ids:
+            self.hidden.on_event(event)
+        else:
+            self.visible.on_event(event)
+
+    def close(self) -> None:
+        self.visible.close()
+        if self.hidden is not None:
+            self.hidden.close()
