@@ -99,6 +99,10 @@ model = "openai:gpt-6-luna"
 - **`evals/checks.py`**: `check_*(task, result)` functions for what code can verify
   (a refund was issued, a term was mentioned).
 
+Don't want to write them by hand? Run `/boost-agent` in your coding agent: it reads
+your agent, drafts the tasks, rubric and checks with you, and checks them with a
+bench before you approve them.
+
 ```bash
 uv run nh bench
 ```

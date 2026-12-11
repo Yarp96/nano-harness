@@ -5,14 +5,21 @@ agent, reads why tasks fail, changes the prompt, tool descriptions or tool code,
 keeps a change only when the score is measurably better. `nh` does the measuring and
 the bookkeeping, so the rules hold even when the coding agent gets things wrong.
 
+The skill looks at where the project stands first. With no evals yet, it builds them
+with you (tasks, rubric, checks, or an adapter for an existing benchmark), benches
+them to catch mistakes, and waits for your approval. Then it improves the agent on
+its own. Its guides are in the installed skill folder: `SKILL.md` picks the step,
+`evals.md`, `adapter.md` and `optimize.md` describe each one.
+
 ## Start
 
 ```bash
 uv run nh init --agent my_agent/agent.py   # harness.toml, evals/ starter, /boost-agent
 ```
 
-1. Write the evals in `evals/` ([evals.md](evals.md)) and check `harness.toml`: the judge model and
-   which paths may change (`editable`).
+1. Write the evals in `evals/` ([evals.md](evals.md)), or let `/boost-agent` draft
+   them with you, and check `harness.toml`: the judge model and which paths may change
+   (`editable`).
 2. `uv run nh check`, then `uv run nh bench` to see the starting score and its
    `report.md`.
 3. Commit, then run **`/boost-agent`** in your coding agent.

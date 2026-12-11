@@ -10,7 +10,7 @@ import subprocess
 from importlib import resources
 from pathlib import Path
 
-SKILL_PATH = Path(".claude") / "skills" / "boost-agent" / "SKILL.md"
+SKILL_DIR = Path(".claude") / "skills" / "boost-agent"  # SKILL.md and its guides
 
 HARNESS = """\
 # nano-harness: what to benchmark, and what /boost-agent may change.
@@ -109,22 +109,33 @@ def init(folder: Path, agent: str | None = None) -> list[tuple[Path, str]]:
         done.append((gitignore, "added .nh/"))
 
     # Coding agents look for skills where they're started: the repository's top
-    skill = _repo_top(folder) / SKILL_PATH
-    text = skill_text()
-    if skill.exists() and skill.read_text(encoding="utf-8") == text:
+    skill = _repo_top(folder) / SKILL_DIR
+    files = skill_files()
+    installed = {
+        name: (skill / name).read_text(encoding="utf-8")
+        for name in files
+        if (skill / name).is_file()
+    }
+    if installed == files:
         done.append((skill, "kept (up to date)"))
     else:
         action = "updated" if skill.exists() else "installed"
-        skill.parent.mkdir(parents=True, exist_ok=True)
-        skill.write_text(text, encoding="utf-8")
+        skill.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (skill / name).write_text(text, encoding="utf-8")
         done.append((skill, action))
     return done
 
 
-def skill_text() -> str:
-    """The /boost-agent skill that ships with this version of nano-harness."""
-    path = resources.files("nano_harness.optimize") / "skill" / "SKILL.md"
-    return path.read_text(encoding="utf-8")
+def skill_files() -> dict[str, str]:
+    """The /boost-agent skill that ships with this version of nano-harness: SKILL.md
+    and the guides it points to, by file name."""
+    folder = resources.files("nano_harness.optimize") / "skill"
+    return {
+        f.name: f.read_text(encoding="utf-8")
+        for f in folder.iterdir()
+        if f.name.endswith(".md")
+    }
 
 
 # --- Helpers ---

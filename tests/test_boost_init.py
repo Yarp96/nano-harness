@@ -10,7 +10,7 @@ from nano_harness import providers
 from nano_harness.cli import main
 from nano_harness.evals.check import check_agent
 from nano_harness.evals.config import load_config
-from nano_harness.optimize.starter import SKILL_PATH, init, skill_text
+from nano_harness.optimize.starter import SKILL_DIR, init, skill_files
 
 AGENT = """
 from nano_harness import Agent, tool
@@ -54,13 +54,14 @@ def test_init_creates_starter_files_and_installs_the_skill(tmp_path):
     assert done[tmp_path / "harness.toml"] == "created"
     assert done[tmp_path / "evals" / "tasks.jsonl"] == "created"
     assert done[tmp_path / ".gitignore"] == "added .nh/"
-    assert done[tmp_path / SKILL_PATH] == "installed"  # not a git repo: here
+    assert done[tmp_path / SKILL_DIR] == "installed"  # not a git repo: here
 
     config = load_config(tmp_path / "harness.toml")  # the starter files are valid
     assert config.agent == agent
     assert config.editable == [agent.split("/")[0] + "/"]
     assert check_agent(config) == []
-    assert (tmp_path / SKILL_PATH).read_text(encoding="utf-8") == skill_text()
+    for name, text in skill_files().items():
+        assert (tmp_path / SKILL_DIR / name).read_text(encoding="utf-8") == text
 
 
 def test_init_never_overwrites_the_users_files(tmp_path):
@@ -68,17 +69,19 @@ def test_init_never_overwrites_the_users_files(tmp_path):
     (tmp_path / ".gitignore").write_text("*.log", encoding="utf-8")
     init(tmp_path)
     (tmp_path / "evals" / "rubric.md").write_text("my rubric", encoding="utf-8")
-    (tmp_path / SKILL_PATH).write_text("an old skill", encoding="utf-8")
+    (tmp_path / SKILL_DIR / "evals.md").write_text("an old guide", encoding="utf-8")
 
     done = dict(init(tmp_path))
     assert done[tmp_path / "harness.toml"] == "kept (already there)"
     assert done[tmp_path / "evals" / "rubric.md"] == "kept (already there)"
     assert done[tmp_path / ".gitignore"] == "kept (.nh/ already ignored)"
-    assert done[tmp_path / SKILL_PATH] == "updated"  # the skill belongs to nh
+    assert done[tmp_path / SKILL_DIR] == "updated"  # the skill belongs to nh
     assert (tmp_path / "harness.toml").read_text(encoding="utf-8") == "mine"
     gitignore = (tmp_path / ".gitignore").read_text(encoding="utf-8")
     assert gitignore == "*.log\n# nano-harness results\n.nh/\n"
-    assert dict(init(tmp_path))[tmp_path / SKILL_PATH] == "kept (up to date)"
+    assert dict(init(tmp_path))[tmp_path / SKILL_DIR] == "kept (up to date)"
+    (tmp_path / SKILL_DIR / "adapter.md").unlink()  # a missing guide is put back
+    assert dict(init(tmp_path))[tmp_path / SKILL_DIR] == "updated"
 
 
 def test_init_without_an_agent_asks_to_set_it(tmp_path):
@@ -94,17 +97,21 @@ def test_init_installs_the_skill_at_the_repository_top(tmp_path):
     project = tmp_path / "examples" / "bot"
     project.mkdir(parents=True)
     done = dict(init(project))
-    assert (tmp_path / SKILL_PATH).is_file()
+    assert (tmp_path / SKILL_DIR / "SKILL.md").is_file()
     assert not (project / ".claude").exists()
     # The repository's .gitignore already covers .nh/: no new .gitignore
     assert done[project / ".gitignore"] == "kept (.nh/ already ignored)"
     assert not (project / ".gitignore").exists()
 
 
-def test_skill_has_its_name_and_description():
-    text = skill_text()
-    assert text.startswith("---\nname: boost-agent\ndescription: ")
-    assert "nh boost start" in text and "nh boost decide" in text
+def test_skill_has_its_name_description_and_guides():
+    files = skill_files()
+    assert set(files) == {"SKILL.md", "evals.md", "adapter.md", "optimize.md"}
+    assert files["SKILL.md"].startswith("---\nname: boost-agent\ndescription: ")
+    for guide in ("evals.md", "adapter.md", "optimize.md"):  # every guide is linked
+        assert f"]({guide})" in files["SKILL.md"]
+    assert "nh boost start" in files["optimize.md"]
+    assert "nh boost decide" in files["optimize.md"]
 
 
 def test_cli_init(tmp_path, capsys):

@@ -120,6 +120,7 @@ def _init(args: argparse.Namespace) -> int:
         "\nnext:"
         "\n  1. harness.toml: set the agent, the judge model and what's editable"
         "\n  2. evals/: write real tasks, the rubric, and checks if you like"
+        " (or run /boost-agent to draft them with you)"
         "\n  3. nh check, then nh bench to see the baseline"
         "\n  4. commit, then run /boost-agent in your coding agent"
     )
