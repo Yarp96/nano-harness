@@ -113,6 +113,8 @@ versions  = 5                         # how many changes to try (min 1)
 repeats   = 1                         # runs per task (min 1)
 concurrency = 4                       # runs at the same time
 threshold = 0.05                      # score gain needed to keep a version
+clear_win = 0.10                      # a gain this big is kept even if luck isn't ruled out
+confirm_runs = 2                      # extra runs of changed tasks when luck is unclear
 patience  = 3                         # stop after N rejections in a row (optional)
 max_cost  = 10.0                      # stop when spent; see open questions (optional)
 editable  = ["my_agent/"]             # everything else is locked
@@ -170,11 +172,16 @@ score = mean over tasks.
 Compares the candidate with the best version so far, task by task:
 
 1. **Score:** the mean per-task gain must be ≥ `threshold`.
-2. **Noise:** with enough data (more than one task or repeat), a paired bootstrap 95%
-   confidence interval of the gain must be above 0. With 1 task × 1 repeat this step is
-   skipped and the verdict says so.
+2. **Luck:** would the changed tasks change the same way if they ran again? The 95%
+   bootstrap interval of the gain, redrawing each task's runs (the tasks stay the
+   same), must be above 0. A gain ≥ `clear_win` passes anyway: luck may be involved,
+   but it's a candidate worth keeping. When a changed task ran once on a side, luck
+   can't be measured: `nh boost decide` first runs the changed tasks `confirm_runs`
+   more times on both versions (the best one checked out on the side); `nh compare`
+   skips the rule and says so.
 3. **Hidden tasks:** the gain is measured on all tasks, and the hidden ones must not get
-   worse — this catches changes that only fit the tasks `/boost-agent` can see.
+   worse — this catches changes that only fit the tasks `/boost-agent` can see. (Luck
+   is about runs; whether a gain carries over to other tasks is this rule's job.)
 4. **Constraints (optional):** e.g. cost or latency must not rise more than X%.
 
 Output: `keep` or `reject`, plus the numbers behind it, as text and JSON.
@@ -327,11 +334,12 @@ Each has a "done" check; nothing is done without it.
     without the date the agent stopped refunding eligible orders) → v2 0.87 kept (the
     same fix plus today's date) → v3 1.00 rejected (loose order ids). Left the branch,
     tags v0–v3 and summary.md.
-  - Found: the gate can't keep a clean fix of few tasks. v3 fixed 3 of 16 tasks and
-    made none worse, but a resample without those 3 tasks (about 4% of resamples)
-    has a gain of exactly 0, so the interval's lower bound is 0 and the noise rule
-    fails. With 16 tasks × 1 run, a version must fix at least 4 tasks. Decide: see
-    open questions.
+  - Found, and fixed: the gate couldn't keep a clean fix of few tasks. v3 fixed 3 of
+    16 tasks and made none worse, but the noise rule resampled tasks: about 4% of
+    resamples left out all 3, so the interval's lower bound was 0. Now the luck rule
+    redraws runs only, `decide` re-runs changed tasks when there's one run, and a
+    gain ≥ `clear_win` (0.10) is kept anyway (your "upper range"). On the real
+    results, v2 → v3 is now kept.
   - The separate-process question (below, B3) moves to B5 with holdout: both are
     about keeping the evals out of the agent's reach.
 - **B5 — Polish.** README, cost limits, holdout (`holdout = 0.3`, and hiding hidden
@@ -378,11 +386,6 @@ submissions.
 
 ## Open questions
 
-- **Gate on small eval sets (found in B4):** the noise rule needs the bootstrap
-  interval strictly above 0, which a clean fix of few tasks can't reach (16 tasks:
-  at least 4 fixed). Options: accept a lower bound of exactly 0 when no task got
-  worse; a different test for "nothing got worse + gain ≥ threshold"; or keep it
-  strict and recommend more tasks (more repeats don't help here).
 - **Agent isolation (B5):** the agent runs in the `nh` process; a version could
   tamper with scoring in memory or read the eval files.
 

@@ -22,6 +22,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -202,9 +203,34 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
     result = await bench(worktree_config, out, on_run=on_run)
     before, hidden_before = load_runs(session.runs / f"v{session.best}")
     after, hidden_after = load_runs(out)
-    comparison = compare(
-        before, after, threshold=config.threshold, hidden=hidden_before | hidden_after
-    )
+    gate = {
+        "threshold": config.threshold,
+        "clear_win": config.clear_win,
+        "hidden": hidden_before | hidden_after,
+    }
+    comparison = compare(before, after, **gate)
+    tasks = comparison.to_confirm
+    if tasks and comparison.gain >= config.threshold and config.confirm_runs > 0:
+        # Luck can't be measured from one run: run the changed tasks again, on the
+        # best version (checked out on the side) and on this one, then decide
+        n = config.confirm_runs
+        await _bench_version(
+            session, session.best, out / f"confirm-v{session.best}", tasks, n, on_run
+        )
+        await bench(
+            worktree_config, out / "confirm", task_ids=tasks, repeats=n, on_run=on_run
+        )
+        for runs, folder in (
+            (before, out / f"confirm-v{session.best}"),
+            (after, out / "confirm"),
+        ):
+            for task_id, scores in load_runs(folder)[0].items():
+                runs[task_id] = runs[task_id] + scores
+        comparison = compare(before, after, **gate)
+        comparison.notes.append(
+            f"ran the {len(tasks)} changed tasks {n} more times on"
+            f" v{session.best} and v{version.n}"
+        )
     version.score = result.score
     best_before = session.best
     if comparison.keep:
@@ -403,6 +429,27 @@ def _check_head(session: Session, expected: Version) -> None:
             f' keep the changes and move back: git -C "{session.worktree}" reset'
             f" --soft {session.tag(expected.n)}"
         )
+
+
+async def _bench_version(
+    session: Session,
+    n: int,
+    out: Path,
+    task_ids: list[str],
+    repeats: int,
+    on_run: OnRun | None,
+) -> None:
+    """Bench an earlier version on some tasks, checked out in a temporary worktree."""
+    folder = Path(tempfile.mkdtemp(prefix="nh-"))
+    checkout = folder / f"v{n}"
+    tag = session.tag(n)
+    _git(session.worktree, "worktree", "add", "-q", "--detach", str(checkout), tag)
+    try:
+        config = load_config(checkout / session.harness / CONFIG_FILE)
+        await bench(config, out, task_ids=task_ids, repeats=repeats, on_run=on_run)
+    finally:
+        _git(session.worktree, "worktree", "remove", "--force", str(checkout))
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _reject(session: Session, version: Version) -> None:

@@ -25,6 +25,8 @@ class Config:
     repeats: int = 1  # runs per task
     concurrency: int = 4  # runs at the same time
     threshold: float = 0.05  # score gain needed to keep a version
+    clear_win: float = 0.10  # a gain this big is kept even if luck isn't ruled out
+    confirm_runs: int = 2  # extra runs of changed tasks when luck is unclear (0: off)
     versions: int = 3  # changes a boost session may try
     editable: list[str] = field(default_factory=list)  # paths /boost-agent may change
 
@@ -57,6 +59,8 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         repeats=int(boost.get("repeats", 1)),
         concurrency=int(boost.get("concurrency", 4)),
         threshold=float(boost.get("threshold", 0.05)),
+        clear_win=float(boost.get("clear_win", 0.10)),
+        confirm_runs=int(boost.get("confirm_runs", 2)),
         versions=int(boost.get("versions", 3)),
         editable=list(boost.get("editable", [])),
     )

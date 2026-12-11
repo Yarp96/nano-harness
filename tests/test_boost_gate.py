@@ -12,16 +12,32 @@ def rules(c):
     return {r.name: r.passed for r in c.rules}
 
 
+def detail(c, name):
+    return next(r.detail for r in c.rules if r.name == name)
+
+
+# A gain of +0.08 whose runs disagree a lot: it could be luck
+NOISY_BEFORE = {t: [0.5, 0.5, 0.5] for t in "abcd"}
+NOISY_AFTER = {
+    "a": [1.0, 0.0, 1.0],
+    "b": [0.0, 1.0, 1.0],
+    "c": [0.5, 0.5, 1.0],
+    "d": [0.0, 0.5, 0.5],
+}
+
+
 def test_clear_gain_is_kept():
-    before = {f"t{i}": [0.4] for i in range(10)}
-    after = {f"t{i}": [0.6 + 0.02 * i] for i in range(10)}
-    c = compare(before, after, threshold=0.05)
+    before = {f"t{i}": [0.4, 0.4, 0.4] for i in range(10)}
+    after = {f"t{i}": [0.6 + 0.02 * i] * 3 for i in range(10)}
+    c = compare(before, after, threshold=0.05, clear_win=0.10)
     assert c.keep
-    assert rules(c) == {"gain": True, "noise": True, "hidden": None}
+    assert rules(c) == {"gain": True, "luck": True, "hidden": None}
     assert c.gain == 0.29
     assert (c.before, c.after) == (0.4, 0.69)
     assert c.interval is not None and c.interval[0] > 0
+    assert "is above 0: not luck" in detail(c, "luck")
     assert c.tasks["t0"] == (0.4, 0.6)
+    assert c.to_confirm == []
 
 
 def test_gain_below_threshold_is_rejected():
@@ -30,51 +46,82 @@ def test_gain_below_threshold_is_rejected():
     c = compare(before, after, threshold=0.05)
     assert not c.keep
     assert rules(c)["gain"] is False
-    assert "is below the threshold 0.05" in c.rules[0].detail
+    assert "is below the threshold 0.05" in detail(c, "gain")
 
 
-def test_noisy_gain_is_rejected():
-    # Mean gain +0.075 passes the threshold, but two tasks got much worse
-    before = {t: [0.5] for t in "abcd"}
-    after = {"a": [1.0], "b": [0.3], "c": [1.0], "d": [0.0]}
-    c = compare(before, after, threshold=0.05)
+def test_lucky_gain_is_rejected():
+    c = compare(NOISY_BEFORE, NOISY_AFTER, threshold=0.05, clear_win=0.10)
+    assert c.gain == 0.0833
     assert not c.keep
-    assert rules(c) == {"gain": True, "noise": False, "hidden": None}
-    assert "could be noise" in c.rules[1].detail
+    assert rules(c) == {"gain": True, "luck": False, "hidden": None}
+    assert "includes 0: could be luck" in detail(c, "luck")
+
+
+def test_clear_win_is_kept_even_if_luck_isnt_ruled_out():
+    c = compare(NOISY_BEFORE, NOISY_AFTER, threshold=0.05, clear_win=0.08)
+    assert c.keep
+    assert rules(c)["luck"] is True
+    assert "but a gain of +0.08 is a clear win (≥ 0.08): kept anyway" in detail(
+        c, "luck"
+    )
 
 
 def test_worse_candidate_says_so():
-    before = {f"t{i}": [0.8] for i in range(10)}
-    after = {f"t{i}": [0.3] for i in range(10)}
-    c = compare(before, after, threshold=0.05)
+    before = {f"t{i}": [0.8, 0.8] for i in range(10)}
+    after = {f"t{i}": [0.3, 0.3] for i in range(10)}
+    c = compare(before, after, threshold=0.05, clear_win=0.10)
     assert not c.keep
-    assert "is below 0: clearly worse" in c.rules[1].detail
+    assert "is below 0: clearly worse" in detail(c, "luck")
 
 
 def test_hidden_task_regression_is_rejected():
-    before = {f"t{i}": [0.3] for i in range(10)}
-    after = {f"t{i}": [0.8] for i in range(8)} | {"t8": [0.1], "t9": [0.1]}
+    before = {f"t{i}": [0.3, 0.3] for i in range(10)}
+    after = {f"t{i}": [0.8, 0.8] for i in range(8)} | {
+        "t8": [0.1, 0.1],
+        "t9": [0.1, 0.1],
+    }
     c = compare(before, after, threshold=0.05, hidden={"t8", "t9"})
     assert not c.keep
-    assert rules(c) == {"gain": True, "noise": True, "hidden": False}
+    assert rules(c) == {"gain": True, "luck": True, "hidden": False}
     assert c.hidden_gain == -0.2
     assert "t8" not in c.tasks and "t0" in c.tasks  # hidden tasks aren't listed
 
 
-def test_one_task_one_run_skips_the_noise_rule():
-    c = compare({"a": [0.5]}, {"a": [0.8]}, threshold=0.05)
+def test_v3_replay_one_run_then_confirmed():
+    """The B4 run: v3 fixed 3 of 16 tasks and made none worse, with 1 run each."""
+    before = {f"ok{i}": [1.0] for i in range(13)} | {f"fix{i}": [0.0] for i in range(3)}
+    after = {t: [1.0] for t in before}
+    c = compare(before, after, threshold=0.05, clear_win=0.10)
+    assert c.gain == 0.1875
+    assert rules(c) == {"gain": True, "luck": None, "hidden": None}
+    assert "3 of the 3 changed tasks ran once on a side" in detail(c, "luck")
+    assert c.to_confirm == ["fix0", "fix1", "fix2"]
+    assert c.keep  # a skipped rule doesn't block (`nh compare` can't run tasks)
+
+    # What `nh boost decide` does: run the changed tasks twice more on both sides
+    for t in c.to_confirm:
+        before[t] += [0.0, 0.0]
+        after[t] += [1.0, 1.0]
+    c = compare(before, after, threshold=0.05, clear_win=0.10)
     assert c.keep
-    assert rules(c) == {"gain": True, "noise": None, "hidden": None}
-    assert c.interval is None
-    assert "can't tell gain from noise" in c.rules[1].detail
+    assert rules(c)["luck"] is True
+    assert "is above 0: not luck" in detail(c, "luck")
 
 
-def test_one_task_with_repeats_resamples_runs():
+def test_no_change():
+    c = compare({"a": [0.5]}, {"a": [0.5]}, threshold=0.05)
+    assert not c.keep
+    assert rules(c) == {"gain": False, "luck": None, "hidden": None}
+    assert detail(c, "luck") == "no task changed"
+
+
+def test_one_task_with_repeats_redraws_runs():
     c = compare({"a": [0.2, 0.3, 0.2]}, {"a": [0.9, 1.0, 0.9]}, threshold=0.05)
     assert c.keep
-    assert rules(c)["noise"] is True
-    noisy = compare({"a": [0.2, 0.9, 0.2]}, {"a": [1.0, 0.1, 0.9]}, threshold=0.05)
-    assert rules(noisy)["noise"] is False
+    assert rules(c)["luck"] is True
+    noisy = ({"a": [0.2, 0.9, 0.2]}, {"a": [1.0, 0.1, 0.9]})
+    assert rules(compare(*noisy, threshold=0.05))["luck"] is False
+    assert compare(*noisy, threshold=0.05, clear_win=0.10).keep  # +0.23: clear win
 
 
 def test_compares_only_tasks_both_benches_scored():
@@ -88,10 +135,8 @@ def test_compares_only_tasks_both_benches_scored():
 
 
 def test_interval_is_reproducible():
-    before = {f"t{i}": [0.1 * i] for i in range(8)}
-    after = {f"t{i}": [0.1 * i + (0.3 if i % 2 else -0.1)] for i in range(8)}
-    a = compare(before, after, threshold=0.05)
-    b = compare(before, after, threshold=0.05)
+    a = compare(NOISY_BEFORE, NOISY_AFTER, threshold=0.05)
+    b = compare(NOISY_BEFORE, NOISY_AFTER, threshold=0.05)
     assert a.interval == b.interval
 
 
@@ -122,18 +167,21 @@ def test_cli_compare_keep_and_reject(tmp_path, capsys):
     high = write_results(
         tmp_path / "high", {f"t{i}": [0.9 - 0.1 * i] for i in range(6)}
     )
+    gate = ["--threshold", "0.05", "--clear-win", "0.1"]
 
-    assert main(["compare", str(low), str(high), "--threshold", "0.05"]) == 0
+    assert main(["compare", str(low), str(high), *gate]) == 0
     out = capsys.readouterr().out
     assert out.startswith("keep · score 0.20 → 0.65 (+0.45)")
     assert "✓ gain +0.45 reaches the threshold 0.05" in out
+    assert "- 6 of the 6 changed tasks ran once on a side" in out
     assert "- no hidden tasks" in out
     assert out.index("t0  0.20 → 0.90  +0.70") < out.index("t5  0.20 → 0.40  +0.20")
 
-    assert main(["compare", str(high), str(low), "--threshold", "0.05"]) == 1
+    assert main(["compare", str(high), str(low), *gate]) == 1
     assert capsys.readouterr().out.startswith("reject")
 
-    assert main(["compare", str(low), str(high), "--threshold", "0.5", "--json"]) == 1
+    gate = ["--threshold", "0.5", "--clear-win", "0.6", "--json"]
+    assert main(["compare", str(low), str(high), *gate]) == 1
     data = json.loads(capsys.readouterr().out)
     assert data["keep"] is False
     assert data["rules"][0] == {
@@ -141,6 +189,7 @@ def test_cli_compare_keep_and_reject(tmp_path, capsys):
         "passed": False,
         "detail": "gain +0.45 is below the threshold 0.50",
     }
+    assert data["to_confirm"] == [f"t{i}" for i in range(6)]
 
 
 def test_cli_compare_needs_a_threshold(tmp_path, capsys):

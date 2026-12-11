@@ -2,9 +2,12 @@
 
 Two benches are compared task by task, on the tasks both scored:
 1. Gain: the mean per-task score change must reach the threshold.
-2. Noise: the 95% bootstrap interval of that gain must be above 0. It resamples the
-   tasks and each task's runs, so both kinds of noise count. With 1 task and 1 run
-   there's nothing to resample: the rule is skipped and says so.
+2. Luck: would the changed tasks change the same way if they ran again? The 95%
+   bootstrap interval of the gain, drawing each task's runs again (the tasks stay
+   the same), must be above 0. A gain of at least `clear_win` passes anyway: luck
+   may be involved, but it's a candidate worth keeping. When a changed task ran
+   only once on a side, luck can't be measured: the rule is skipped and lists those
+   tasks (`to_confirm`), which `nh boost decide` runs again before deciding.
 3. Hidden tasks: their mean change must not be negative, which catches a change
    that only fits the tasks the optimizer can see.
 A rule that's skipped doesn't block; any rule that fails rejects.
@@ -23,7 +26,7 @@ CHANGES_SHOWN = 10  # tasks listed under "biggest changes"
 
 @dataclass
 class Rule:
-    name: str  # "gain", "noise" or "hidden"
+    name: str  # "gain", "luck" or "hidden"
     passed: bool | None  # None: skipped, not enough data
     detail: str
 
@@ -39,6 +42,7 @@ class Comparison:
     rules: list[Rule]
     tasks: dict[str, tuple[float, float]]  # visible task -> (before, after)
     notes: list[str] = field(default_factory=list)
+    to_confirm: list[str] = field(default_factory=list)  # changed, too few runs
 
 
 def compare(
@@ -46,6 +50,7 @@ def compare(
     after: dict[str, list[float]],
     *,
     threshold: float,
+    clear_win: float | None = None,
     hidden: set[str] | frozenset[str] = frozenset(),
     seed: int = 0,
 ) -> Comparison:
@@ -75,24 +80,41 @@ def compare(
     ]
 
     interval = None
-    if len(shared) == 1 and len(before[shared[0]]) == len(after[shared[0]]) == 1:
+    changed = [t for t in shared if round(changes[t], 4) != 0]
+    to_confirm = [t for t in changed if min(len(before[t]), len(after[t])) < 2]
+    if not changed:
+        rules.append(Rule("luck", None, "no task changed"))
+    elif to_confirm:
         rules.append(
-            Rule("noise", None, "1 task and 1 run: can't tell gain from noise")
+            Rule(
+                "luck",
+                None,
+                f"{len(to_confirm)} of the {len(changed)} changed tasks ran once on"
+                " a side: can't tell luck from a real change",
+            )
         )
     else:
         interval = _bootstrap(before, after, shared, random.Random(seed))
         low, high = interval
+        passed = low > 0
         if low > 0:
-            verdict = "is above 0"
+            verdict = "is above 0: not luck"
+        elif clear_win is not None and gain >= clear_win:
+            passed = True
+            verdict = (
+                f"includes 0, but a gain of {gain:+.2f} is a clear win"
+                f" (≥ {clear_win:.2f}): kept anyway"
+            )
         elif high < 0:
             verdict = "is below 0: clearly worse"
         else:
-            verdict = "includes 0: could be noise"
+            verdict = "includes 0: could be luck"
         rules.append(
             Rule(
-                "noise",
-                low > 0,
-                f"95% interval of the gain [{low:+.2f}, {high:+.2f}] {verdict}",
+                "luck",
+                passed,
+                f"95% interval of the gain when runs are redrawn"
+                f" [{low:+.2f}, {high:+.2f}] {verdict}",
             )
         )
 
@@ -131,6 +153,7 @@ def compare(
             if t not in hidden
         },
         notes=notes,
+        to_confirm=to_confirm,
     )
 
 
@@ -177,11 +200,15 @@ def _bootstrap(
     tasks: list[str],
     rng: random.Random,
 ) -> tuple[float, float]:
-    """95% interval of the mean per-task gain: resample tasks, then each one's runs."""
+    """95% interval of the mean per-task gain when each task's runs are drawn again.
+
+    The tasks stay the same: this measures luck in the runs. Whether a gain holds
+    on other tasks is the hidden tasks' job.
+    """
     samples = []
     for _ in range(BOOTSTRAP_SAMPLES):
         total = 0.0
-        for t in rng.choices(tasks, k=len(tasks)):
+        for t in tasks:
             b, a = before[t], after[t]
             total += _mean(rng.choices(a, k=len(a))) - _mean(rng.choices(b, k=len(b)))
         samples.append(total / len(tasks))

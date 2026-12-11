@@ -64,8 +64,11 @@ them within the rules below.
    best one so far.
    - Kept: it's the new best; the next round builds on it.
    - Rejected: the worktree is back at the best version, and the rejected one stays
-     at its tag. Read why (gain below the threshold, or within the noise) before the
-     next round, and don't retry the same idea unchanged.
+     at its tag. Read why (the gain is below the threshold, could be luck, or a
+     hidden task got worse) and which tasks got worse before the next round. Don't
+     retry the same idea unchanged.
+   When the new version changed tasks that ran only once, `decide` runs them again
+   on both versions before deciding; that takes a little longer.
 7. Start the next round, until `nh boost status` shows the budget is used.
 
 ## Finish

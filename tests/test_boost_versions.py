@@ -144,6 +144,15 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     decision = await versions.decide(config)
     assert (decision.version.status, decision.version.score) == ("kept", 1.0)
     assert decision.best.n == 1
+    # 1 run per task can't show luck: the 4 changed tasks ran again on both sides
+    assert decision.comparison.notes == [
+        "ran the 4 changed tasks 2 more times on v0 and v1"
+    ]
+    luck = next(r for r in decision.comparison.rules if r.name == "luck")
+    assert luck.passed is True and "not luck" in luck.detail
+    assert (runs / "v1" / "confirm-v0" / "results.json").is_file()
+    assert (runs / "v1" / "confirm" / "results.json").is_file()
+    assert git(repo, "worktree", "list").count("\n") == 1  # the side checkout is gone
 
     # v2: code that doesn't load is rejected without a bench
     agent_file.write_text("def broken(:\n")

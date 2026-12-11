@@ -56,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("before", help="baseline bench folder (or its results.json)")
     c.add_argument("after", help="candidate bench folder (or its results.json)")
     c.add_argument("--threshold", type=float, help="gain needed (overrides config)")
+    c.add_argument(
+        "--clear-win", type=float, help="gain kept even if luck isn't ruled out"
+    )
     c.add_argument("--json", action="store_true", help="print the result as JSON")
     c.set_defaults(run=_compare)
 
@@ -159,13 +162,19 @@ async def _bench(args: argparse.Namespace) -> int:
 
 def _compare(args: argparse.Namespace) -> int:
     """Exit code 0: keep, 1: reject."""
-    threshold = args.threshold
-    if threshold is None:
-        threshold = load_config(args.config).threshold
+    threshold, clear_win = args.threshold, args.clear_win
+    if threshold is None or clear_win is None:
+        config = load_config(args.config)
+        threshold = config.threshold if threshold is None else threshold
+        clear_win = config.clear_win if clear_win is None else clear_win
     before, hidden_before = load_runs(args.before)
     after, hidden_after = load_runs(args.after)
     result = compare(
-        before, after, threshold=threshold, hidden=hidden_before | hidden_after
+        before,
+        after,
+        threshold=threshold,
+        clear_win=clear_win,
+        hidden=hidden_before | hidden_after,
     )
     if args.json:
         print(json.dumps(asdict(result), indent=1))
