@@ -9,6 +9,9 @@ authors = [
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+nh = "nano_harness.boost.cli:main"
+
 [project.optional-dependencies]
 anthropic = ["anthropic>=1.0"]
 openai = ["openai>=1.0"]

@@ -1,0 +1,309 @@
+"""Unit tests for `nh bench`: config, tasks, checks, judge, runner and CLI.
+
+The agent and the judge use fake providers, so nothing touches the network.
+"""
+
+import json
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+from nano_harness import providers
+from nano_harness.boost.cli import main
+from nano_harness.boost.config import load_agent, load_config
+from nano_harness.boost.judge import judge
+from nano_harness.boost.runner import bench
+from nano_harness.boost.tasks import load_checks, load_tasks
+from nano_harness.errors import AuthError
+from nano_harness.messages import Message, RunResult, TextPart
+from nano_harness.providers.fake import make_response
+
+# The agent under test: answers "answer: <input>", fails on some inputs
+AGENT_MODULE = """
+from nano_harness import Agent
+from nano_harness.errors import AuthError, ProviderError
+from nano_harness.providers.fake import make_response
+
+class Echo:
+    name = "echo"
+
+    async def complete(self, req):
+        text = req.messages[0].parts[0].text
+        if text == "fail":
+            raise ProviderError("server down")
+        if text == "bad key":
+            raise AuthError("invalid api key")
+        return make_response(text="answer: " + text)
+
+agent = Agent(model=Echo(), max_retries=0)
+"""
+
+CHECKS = """
+def check_answered(task, result):
+    return result.text.startswith("answer:")
+
+def check_long(task, result):
+    if "long" not in task:
+        return None  # doesn't apply
+    return len(result.text) > 20
+
+def helper():  # not a check
+    return 1
+"""
+
+
+class JudgeProvider:
+    """Fake judge: replies with a fixed JSON verdict."""
+
+    name = "judge"
+
+    def __init__(self, reply: str):
+        self.reply = reply
+
+    async def complete(self, req):
+        return make_response(text=self.reply)
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch):
+    monkeypatch.setattr(sys, "path", list(sys.path))  # load_agent adds to it
+    yield
+    providers.clear()
+
+
+def make_project(
+    tmp_path: Path,
+    tasks: list[dict],
+    *,
+    judge_reply: str | None = '{"reasoning": "fine", "score": 0.5}',
+    checks: str | None = CHECKS,
+    extra: str = "",
+) -> Path:
+    """Write a small project (agent, evals, harness.toml); return the config path."""
+    module = f"agent_{uuid.uuid4().hex[:8]}"  # unique: modules are cached by name
+    (tmp_path / f"{module}.py").write_text(AGENT_MODULE, encoding="utf-8")
+    (tmp_path / "tasks.jsonl").write_text(
+        "\n".join(json.dumps(t) for t in tasks), encoding="utf-8"
+    )
+    evals = 'tasks = "tasks.jsonl"\n'
+    if checks is not None:
+        (tmp_path / "checks.py").write_text(checks, encoding="utf-8")
+        evals += 'checks = "checks.py"\n'
+    judge_section = ""
+    if judge_reply is not None:
+        prefix = f"judge{uuid.uuid4().hex[:8]}"
+        providers.register(prefix, lambda **kw: JudgeProvider(judge_reply))
+        (tmp_path / "rubric.md").write_text("Be correct.", encoding="utf-8")
+        evals += 'rubric = "rubric.md"\n'
+        judge_section = f'[judge]\nmodel = "{prefix}:m"\n'
+    config = tmp_path / "harness.toml"
+    config.write_text(
+        f'agent = "{module}:agent"\n\n[evals]\n{evals}\n{judge_section}\n{extra}',
+        encoding="utf-8",
+    )
+    return config
+
+
+# --- config ---
+
+
+def test_load_config(tmp_path):
+    path = make_project(
+        tmp_path, [{"id": "a", "input": "hi"}], extra="[boost]\nrepeats = 3\n"
+    )
+    config = load_config(path)
+    assert config.root == tmp_path.resolve()
+    assert config.tasks == tmp_path.resolve() / "tasks.jsonl"
+    assert config.repeats == 3
+    assert config.concurrency == 4
+    assert load_agent(config).max_retries == 0
+
+
+@pytest.mark.parametrize(
+    ("toml", "message"),
+    [
+        ('[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"', "missing `agent"),
+        ('agent = "m:a"\n[evals]\nchecks = "checks.py"', "missing `tasks`"),
+        ('agent = "m:a"\n[evals]\ntasks = "tasks.jsonl"', "needs a `rubric`"),
+        ('agent = "m:a"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"', "[judge]"),
+        (
+            'agent = "m:a"\n[evals]\ntasks = "nope.jsonl"\nchecks = "checks.py"',
+            "not found",
+        ),
+    ],
+)
+def test_load_config_errors(tmp_path, toml, message):
+    (tmp_path / "tasks.jsonl").write_text('{"id": "a", "input": "x"}', encoding="utf-8")
+    (tmp_path / "checks.py").write_text(CHECKS, encoding="utf-8")
+    (tmp_path / "harness.toml").write_text(toml, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_config(tmp_path / "harness.toml")
+
+
+def test_load_agent_must_be_an_agent(tmp_path):
+    (tmp_path / "notagent.py").write_text("agent = 42\n", encoding="utf-8")
+    path = make_project(tmp_path, [{"id": "a", "input": "hi"}])
+    config = load_config(path)
+    config.agent = "notagent:agent"
+    with pytest.raises(ValueError, match="not an Agent"):
+        load_agent(config)
+
+
+# --- tasks and checks ---
+
+
+@pytest.mark.parametrize(
+    ("lines", "message"),
+    [
+        (['{"id": "a", "input": "x"}', "{oops"], "line 2: invalid JSON"),
+        (['{"input": "x"}'], "missing `id`"),
+        (['{"id": "a", "input": 3}'], "must be a string"),
+        (['{"id": "a", "input": "x"}', '{"id": "a", "input": "y"}'], "duplicate"),
+        ([""], "no tasks"),
+    ],
+)
+def test_load_tasks_errors(tmp_path, lines, message):
+    path = tmp_path / "tasks.jsonl"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_tasks(path)
+
+
+def test_load_tasks_keeps_extra_fields_and_skips_blank_lines(tmp_path):
+    path = tmp_path / "tasks.jsonl"
+    path.write_text('{"id": "a", "input": "x", "refund": true}\n\n', encoding="utf-8")
+    assert load_tasks(path) == [{"id": "a", "input": "x", "refund": True}]
+
+
+def test_load_checks_collects_check_functions_in_order(tmp_path):
+    path = tmp_path / "checks.py"
+    path.write_text(CHECKS, encoding="utf-8")
+    assert list(load_checks(path)) == ["answered", "long"]
+
+
+# --- judge ---
+
+
+async def test_judge_parses_and_clamps_the_verdict():
+    providers.register(
+        "judgetest", lambda **kw: JudgeProvider('{"reasoning": "great", "score": 1.7}')
+    )
+    result = RunResult(
+        message=Message(role="assistant", parts=[TextPart("ok")]),
+        history=[Message(role="user", parts=[TextPart("hi")])],
+    )
+    verdict, usage = await judge(
+        "judgetest:m", "Rubric", {"id": "a", "input": "hi"}, result
+    )
+    assert verdict.reasoning == "great"
+    assert verdict.score == 1.0
+    assert usage.input_tokens > 0
+
+
+async def test_judge_rejects_unparsable_reply():
+    providers.register("judgebad", lambda **kw: JudgeProvider("I think 0.8"))
+    result = RunResult(message=Message(role="assistant"))
+    with pytest.raises(ValueError, match="not a valid verdict"):
+        await judge("judgebad:m", "Rubric", {"id": "a", "input": "hi"}, result)
+
+
+# --- runner ---
+
+
+async def test_bench_scores_saves_results_and_traces(tmp_path):
+    tasks = [
+        {"id": "short", "input": "hi"},
+        {"id": "long", "input": "a much longer question", "long": True},
+        {"id": "broken", "input": "fail"},
+    ]
+    config = load_config(make_project(tmp_path, tasks))
+    out = tmp_path / "out"
+    result = await bench(config, out, repeats=2)
+
+    # short: answered 1.0 + judge 0.5 -> 0.75 (the `long` check doesn't apply)
+    # long: answered 1.0 + long 1.0 + judge 0.5 -> 0.8333
+    # broken: the agent failed -> 0
+    assert result.task_scores == {"short": 0.75, "long": 0.8333, "broken": 0.0}
+    assert result.score == round((0.75 + 0.8333 + 0.0) / 3, 4)
+    assert len(result.runs) == 6
+
+    broken = [r for r in result.runs if r.task_id == "broken"]
+    assert all(r.error == "ProviderError: server down" for r in broken)
+    assert all(r.score == 0.0 and r.judge_score is None for r in broken)
+    short = next(r for r in result.runs if r.task_id == "short")
+    assert short.answer == "answer: hi"
+    assert short.transcript == "user: hi\nassistant: answer: hi"
+    assert short.judge_reasoning == "fine"
+    assert short.usage.input_tokens == 10
+
+    saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    assert saved["score"] == result.score
+    assert saved["repeats"] == 2
+    assert saved["tasks"]["long"]["runs"][0]["checks"] == {"answered": 1.0, "long": 1.0}
+
+    events = [
+        json.loads(line) for line in (out / "traces.jsonl").open(encoding="utf-8")
+    ]
+    assert events and all("task_id" in e for e in events)
+
+
+async def test_bench_filters_tasks(tmp_path):
+    tasks = [{"id": f"t{i}", "input": "hi"} for i in range(4)]
+    config = load_config(make_project(tmp_path, tasks, judge_reply=None))
+    assert list((await bench(config, tmp_path / "a", limit=2)).task_scores) == [
+        "t0",
+        "t1",
+    ]
+    assert list((await bench(config, tmp_path / "b", task_ids=["t3"])).task_scores) == [
+        "t3"
+    ]
+    with pytest.raises(ValueError, match="Unknown task ids: nope"):
+        await bench(config, tmp_path / "c", task_ids=["nope"])
+
+
+async def test_bench_unscorable_run_when_judge_reply_is_bad(tmp_path):
+    config = load_config(
+        make_project(tmp_path, [{"id": "a", "input": "hi"}], judge_reply="no json")
+    )
+    result = await bench(config, tmp_path / "out")
+    run = result.runs[0]
+    assert run.score is None
+    assert run.error.startswith("judge: ValueError")
+    assert result.score is None
+
+
+async def test_bench_stops_on_setup_errors(tmp_path):
+    config = load_config(make_project(tmp_path, [{"id": "a", "input": "bad key"}]))
+    with pytest.raises(AuthError):
+        await bench(config, tmp_path / "out")
+
+
+async def test_bench_stops_when_a_check_crashes(tmp_path):
+    checks = "def check_boom(task, result):\n    raise KeyError('x')\n"
+    config = load_config(
+        make_project(tmp_path, [{"id": "a", "input": "hi"}], checks=checks)
+    )
+    with pytest.raises(RuntimeError, match="check_boom failed on task 'a'"):
+        await bench(config, tmp_path / "out")
+
+
+# --- CLI ---
+
+
+def test_cli_bench_prints_summary(tmp_path, capsys):
+    config = make_project(
+        tmp_path, [{"id": "a", "input": "hi"}, {"id": "b", "input": "fail"}]
+    )
+    code = main(["bench", "-c", str(config), "-o", str(tmp_path / "out"), "-r", "1"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "score 0.38  (2 tasks, 2 runs, 1 with errors)" in out
+    assert out.index("  b  0.00") < out.index("  a  0.75")  # worst first
+    assert (tmp_path / "out" / "results.json").is_file()
+
+
+def test_cli_reports_config_errors(tmp_path, capsys):
+    assert main(["bench", "-c", str(tmp_path / "missing.toml")]) == 2
+    assert "No config found" in capsys.readouterr().err

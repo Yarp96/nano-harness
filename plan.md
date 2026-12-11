@@ -108,6 +108,7 @@ model = "anthropic:claude-sonnet-5-5" # user's choice
 [boost]
 versions  = 5                         # how many changes to try (min 1)
 repeats   = 1                         # runs per task (min 1)
+concurrency = 4                       # runs at the same time
 threshold = 0.05                      # score gain needed to keep a version
 patience  = 3                         # stop after N rejections in a row (optional)
 max_cost  = 10.0                      # stop when spent; see open questions (optional)
@@ -135,6 +136,7 @@ the task, the agent's final answer and its tool calls, and returns structured ou
 `{score: 0–1, reasoning: str}` (uses `generate(..., response_format=...)`).
 
 **Checks — `evals/checks.py`** (optional): every function named `check_*` is collected.
+Each returns True/False or a score from 0 to 1, or `None` when it doesn't apply to a task.
 ```python
 def check_calls_refund_tool(task, result) -> bool:     # or a float 0–1
     return any(c.name == "issue_refund" for c in result.tool_calls)
@@ -237,11 +239,25 @@ examples/support/          # example agent + evals used to test the whole loop
 
 Each has a "done" check; nothing is done without it.
 
-- **B0 — Example target.** A small agent with tools in `examples/support/` plus 10–20
-  tasks, a rubric and a check. **Done:** it runs and some tasks clearly fail.
-- **B1 — Bench.** Config, tasks, runner, judge, checks, results on disk.
-  **Done:** `nh bench` on the example writes per-task scores and traces; unit tests with
-  `FakeProvider` for the runner, judge parsing and scoring.
+- **B0 — Example target.** ✅ (2026-12-10) `examples/support/`: an Acme Gadgets support
+  agent (`gpt-6-luna`, also the judge), 16 tasks, a rubric, two checks. Baseline judge mean 0.63;
+  failures match its planned weak spots (loose order ids, refund policy unknown, no
+  date, title-only FAQ search). Runtime gaps found while planning were fixed first:
+  longer retry waits with retry-after, partial `error.result` on failed runs, the
+  agent timeout applies to `Chat` too, `transcript()`, `RunResult.tool_calls` /
+  `tool_results`.
+- **B1 — Bench.** ✅ (2026-12-10) `nano_harness/boost/`: config, tasks + checks, judge,
+  runner, `nh bench` (`-r` repeats, `-t` task, `-n` limit, `--concurrency`, `-o` out).
+  Writes `results.json` (per run: scores, checks, judge reasoning, answer, transcript,
+  tokens, time, error) and `traces.jsonl` (every event tagged with `task_id`).
+  - Agent failures (rate limits after retries, provider errors, timeouts) score 0;
+    a run the judge can't grade has no score; setup problems (missing SDK, rejected
+    key, crashing check) stop the bench with a clear message.
+  - Example: 16 tasks in ~30s; 3 repeats in ~90s. Scores 0.84 and 0.78 on two benches.
+    Repeats mostly agree (same behavior, different wording); noise sits in a few
+    tasks (`refund-eligible`, and `refund-too-late` through a wording check).
+  - Fixed on the way: a bare `Provider` (not `BaseProvider`) didn't get
+    `response_format` parsed; a missing SDK now says which extra to install.
 - **B2 — Report + gate.** **Done:** unit tests for the gate on synthetic scores (clear
   gain, noise, hidden-task regression, 1×1 case); report snapshot test.
 - **B3 — Versions.** Worktree session, commit/tag, locked paths, keep/revert.
@@ -255,12 +271,31 @@ Each has a "done" check; nothing is done without it.
 contract, cookbooks (`nh init --template ...`), trying several candidates in parallel,
 hooks as something `/boost-agent` can edit, running in CI.
 
+**After B5 — showcase on a public benchmark: τ²-bench retail.** The Acme example is the
+dev benchmark (cheap, controlled); τ²-bench is the one to show off: the reference
+benchmark for tool-using customer-service agents, graded on the final database state,
+with pass^k reliability that matches our repeats. Its leaderboard takes custom
+submissions.
+- Plug our `Agent` into τ²-bench through an adapter (its own user simulator and
+  environment run as-is), so `nh bench` can run an external benchmark, not only
+  `tasks.jsonl`.
+- Fair play: `/boost-agent` edits only our agent; environment, policy, grader and user
+  simulator are untouched; report results on held-out tasks.
+- Measure ease of use too: commands, files and time from install to a boosted result.
+- First, a feasibility check: install (Python 3.12+), read its agent developer guide,
+  run its built-in agent on ~10 tasks with cheap models for cost, time and baseline.
+- Other candidates considered: AppWorld (state-based, single instruction, but built for
+  code-writing agents), BFCL v3 multi-turn (state-based, scripted dialogues).
+
 ## Open questions
 
 - **Cost limits:** USD needs per-model prices (the runtime only counts tokens). Options:
   prices in `harness.toml`, a built-in price table, or a token budget instead.
 - **Holdout default:** 0.3, or none unless the user asks?
 - **Benchmark concurrency:** how many tasks run at once, and handling rate limits.
-- **Score weights:** default equal weighting of rubric and checks?
+- **Score weights:** equal weights let a trivial check hide a serious failure: in the
+  example, a wrongful refund (judge 0, refund check 0) still scored 0.33 because
+  "mentions 30" passed. Options: weights in `harness.toml`, or "required" checks that
+  zero the run when they fail. Decide in B2.
 - **Report size:** how much of each failing trace Claude Code sees.
 - **Tools with side effects:** when to add setup/teardown (B5 or later).

@@ -14,3 +14,6 @@ wheels/
 
 # Saved agent traces
 traces/
+
+# Benchmark results (nh bench)
+.nh/
