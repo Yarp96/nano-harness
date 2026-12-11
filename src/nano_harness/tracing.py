@@ -36,6 +36,11 @@ def set_tracer(*tracers: _Tracer | None) -> None:
     _tracer = active[0] if len(active) == 1 else (_Tee(active) if active else None)
 
 
+def get_tracer() -> _Tracer | None:
+    """The global tracer, e.g. to put it back after replacing it for a while."""
+    return _tracer
+
+
 def emit(event_type: str, **data: Any) -> None:
     if _tracer is None:
         return

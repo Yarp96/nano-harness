@@ -8,13 +8,13 @@ tasks   = "evals/tasks.jsonl"         # 50 questions the coding agent can read
 holdout = "evals/holdout.jsonl"       # 20 more, scored but never shown
 rubric  = "evals/rubric.md"
 checks  = "evals/checks.py"
+repeats     = 2                       # two runs per question, to tell gains from luck
+concurrency = 8
 
 [judge]
 model = "openai:gpt-6-luna"           # same cheap model as the agent
 
 [boost]
 versions    = 3
-repeats     = 2                       # two runs per question, to tell gains from luck
-concurrency = 8
 threshold   = 0.03                    # v2 and v3 gained +0.03/+0.04, real but under 0.05
 editable    = ["qa_agent/"]           # wiki.py, the data, evals/ and this file are locked

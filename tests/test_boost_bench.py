@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nano_harness import providers
+from nano_harness import providers, tracing
 from nano_harness.cli import main
 from nano_harness.errors import AuthError
 from nano_harness.evals.config import Config, load_agent, load_config
@@ -124,14 +124,14 @@ def test_load_config(tmp_path):
     path = make_project(
         tmp_path,
         [{"id": "a", "input": "hi"}],
-        extra="[boost]\nrepeats = 3\nthreshold = 0.1\n",
-        evals_extra='required = ["answered"]\n',
+        extra="[boost]\nrepeats = 5\nconcurrency = 6\nthreshold = 0.1\n",
+        evals_extra='required = ["answered"]\nrepeats = 3\n',
     )
     config = load_config(path)
     assert config.root == tmp_path.resolve()
     assert config.tasks == tmp_path.resolve() / "tasks.jsonl"
-    assert config.repeats == 3
-    assert config.concurrency == 4
+    assert config.repeats == 3  # [evals] wins
+    assert config.concurrency == 6  # an older file's [boost] still counts
     assert config.threshold == 0.1
     assert config.required == ["answered"]
     assert config.timeout == 300.0
@@ -450,6 +450,24 @@ async def test_bench_scores_saves_results_and_traces(tmp_path):
     assert events and all("task_id" in e for e in events)
 
 
+async def test_bench_puts_the_callers_tracer_back(tmp_path):
+    config = load_config(make_project(tmp_path, [{"id": "a", "input": "hi"}]))
+    events = []
+
+    class Mine:
+        def on_event(self, event):
+            events.append(event)
+
+    mine = Mine()
+    tracing.set_tracer(mine)
+    try:
+        await bench(config, tmp_path / "out")
+        assert tracing.get_tracer() is mine
+        assert events == []  # the bench's events went to its own traces
+    finally:
+        tracing.set_tracer(None)
+
+
 async def test_bench_required_check_zeroes_the_run(tmp_path):
     tasks = [
         {"id": "short", "input": "hi"},  # `long` doesn't apply: scored as usual
@@ -601,6 +619,11 @@ def test_cli_bench_prints_summary(tmp_path, capsys):
     assert "score 0.38  (2 tasks, 2 runs, 1 with errors)" in out
     assert out.index("  b  0.00") < out.index("  a  0.75")  # worst first
     assert (tmp_path / "out" / "results.json").is_file()
+
+    assert main(["report", str(tmp_path / "out"), "-c", str(config)]) == 0
+    assert capsys.readouterr().out.startswith("# Bench report")
+    assert main(["report", "nonsense", "-c", str(config)]) == 2
+    assert "Not a bench folder or a version:" in capsys.readouterr().err
 
 
 def test_cli_reports_config_errors(tmp_path, capsys):

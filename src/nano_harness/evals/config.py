@@ -72,8 +72,9 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         required=list(evals.get("required", [])),
         timeout=float(evals["timeout"]) if "timeout" in evals else 300.0,
         judge_model=judge.get("model"),
-        repeats=int(boost.get("repeats", 1)),
-        concurrency=int(boost.get("concurrency", 4)),
+        # Run settings belong in [evals]; [boost] is still read for older files
+        repeats=int(evals.get("repeats", boost.get("repeats", 1))),
+        concurrency=int(evals.get("concurrency", boost.get("concurrency", 4))),
         threshold=float(boost.get("threshold", 0.05)),
         clear_win=float(boost.get("clear_win", 0.10)),
         confirm_runs=int(boost.get("confirm_runs", 2)),

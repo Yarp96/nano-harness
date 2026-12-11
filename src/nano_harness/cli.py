@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import re
 import sys
 from dataclasses import asdict
 from datetime import datetime
@@ -65,9 +66,13 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(run=_compare)
 
     r = commands.add_parser(
-        "report", parents=[config], help="print a boost version's report"
+        "report", parents=[config], help="print a bench's or a boost version's report"
     )
-    r.add_argument("version", nargs="?", help="e.g. v2 (default: the latest)")
+    r.add_argument(
+        "which",
+        nargs="?",
+        help="a bench folder, or a boost version like v2 (default: the latest version)",
+    )
     r.set_defaults(run=_report)
 
     boost = commands.add_parser(
@@ -181,8 +186,17 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    n = int(args.version.lstrip("v")) if args.version else None
-    path = versions.report_path(load_config(args.config), n)
+    if args.which and Path(args.which).is_dir():  # a bench folder
+        path = Path(args.which) / "report.md"
+        if not path.is_file():
+            raise ValueError(f"No report.md in {args.which}")
+    else:
+        n = None
+        if args.which:
+            if not re.fullmatch(r"v?\d+", args.which):
+                raise ValueError(f"Not a bench folder or a version: {args.which}")
+            n = int(args.which.lstrip("v"))
+        path = versions.report_path(load_config(args.config), n)
     print(path.read_text(encoding="utf-8"))
     return 0
 

@@ -7,7 +7,7 @@ benchmark with its own simulated users and grading.
         The tasks to bench, each a dict with a unique string "id". An "expected"
         entry, if any, is shown in reports.
     async def run(agent: Agent, task: dict) -> Run
-        Run the agent on one task and score it.
+        Run the agent on one task and score it (`from nano_harness.evals import Run`).
     def holdout() -> list[dict]            (optional)
         Hidden tasks, same shape: they count in the score but are never shown.
 

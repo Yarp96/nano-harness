@@ -55,8 +55,6 @@ plain git in the worktree; `decide` turns those commits into the next version.
 | `[boost]` `versions` | 3 | changes a session may try |
 | `[boost]` `token_budget` | none | tokens a session may use (agent + judge) |
 | `[boost]` `patience` | none | stop after this many rejections in a row |
-| `[boost]` `repeats` | 1 | runs per task; more runs, less noise |
-| `[boost]` `concurrency` | 4 | runs at the same time |
 | `[boost]` `threshold` | 0.05 | score gain needed to keep a version |
 | `[boost]` `clear_win` | 0.10 | a gain this big is kept even if luck isn't ruled out |
 | `[boost]` `confirm_runs` | 2 | extra runs of changed tasks when luck is unclear |

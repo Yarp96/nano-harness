@@ -127,6 +127,7 @@ async def bench(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     tracer = _Traces(out_dir, hidden_ids)
+    caller_tracer = tracing.get_tracer()  # put back when the bench ends
     tracing.set_tracer(tracer)
     started = datetime.now().isoformat(timespec="seconds")
     start = time.monotonic()
@@ -150,7 +151,7 @@ async def bench(
             )
         )
     finally:
-        tracing.set_tracer(None)
+        tracing.set_tracer(caller_tracer)
         tracer.close()
 
     task_scores = {

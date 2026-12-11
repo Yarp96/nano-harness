@@ -8,12 +8,12 @@ tasks  = "evals/tasks.jsonl"
 rubric = "evals/rubric.md"
 checks = "evals/checks.py"
 required = ["refund_decision"]        # a wrong refund decision scores the run 0
+repeats  = 1
 
 [judge]
 model = "openai:gpt-6-luna"           # same cheap model as the agent
 
 [boost]
 versions  = 3
-repeats   = 1
 threshold = 0.05
 editable  = ["support_agent/"]        # store.py, evals/ and this file are locked

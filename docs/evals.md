@@ -31,6 +31,8 @@ its runs; the version's score is the mean of its tasks.
 | `[evals]` `adapter` | | instead of the eval files: a module that lists, runs and scores tasks, e.g. an external benchmark (see `nano_harness/evals/adapter.py`) |
 | `[evals]` `required` | `[]` | checks that score a run 0 when they fail |
 | `[evals]` `timeout` | 300 | seconds one run may take |
+| `[evals]` `repeats` | 1 | runs per task; more runs, less noise |
+| `[evals]` `concurrency` | 4 | runs at the same time |
 | `[judge]` `model` | | any `"provider:model"` |
 
 `[boost]` settings are in [optimize.md](optimize.md#harnesstoml-boost).
@@ -42,8 +44,30 @@ its runs; the version's score is the mean of its tasks.
 | `nh check` | the agent loads and its tools are valid |
 | `nh bench` | runs the evals: `results.json`, `report.md` and `traces.jsonl` in `.nh/bench/` |
 | `nh compare A B` | the gate between two benches |
-| `nh report [vN]` | a version's report |
+| `nh report [folder \| vN]` | print a bench folder's report, or a boost version's |
 
 A bench folder holds `results.json` (every run), `report.md` (the score, every task,
 the worst tasks with the judge's reasoning and full transcripts) and `traces.jsonl`
 (every event). Hidden tasks' details go to its `hidden/` folder.
+
+## From Python
+
+The same steps are available as functions:
+
+```python
+from pathlib import Path
+from nano_harness.evals import bench, compare, load_config, load_runs
+
+config = load_config("harness.toml")
+result = await bench(config, Path(".nh/bench/mine"))
+print(result.score, result.task_scores)
+```
+
+To gate two benches, as `nh compare` does:
+
+```python
+before, hidden_before = load_runs(".nh/bench/old")
+after, hidden_after = load_runs(".nh/bench/new")
+result = compare(before, after, threshold=0.05, hidden=hidden_before | hidden_after)
+print(result.keep)
+```
