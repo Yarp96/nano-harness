@@ -79,12 +79,6 @@ async for event in chat.stream("And Oslo?"):     # or watch it live
     ...
 ```
 
-Try the terminal chat, with a live trace saved to `traces/<chat-id>.jsonl`:
-
-```bash
-uv run --all-extras --env-file .env python examples/chat.py
-```
-
 ## Structured output
 
 ```python
