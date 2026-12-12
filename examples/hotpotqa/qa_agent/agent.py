@@ -29,4 +29,5 @@ agent = Agent(
     tools=[search, read_page],
     system=SYSTEM,
     max_turns=12,
+    options={"reasoning": {"effort": "medium"}},
 )
