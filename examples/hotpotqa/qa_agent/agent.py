@@ -11,5 +11,5 @@ agent = Agent(
     model=MODEL,
     tools=[search, read_page],
     system="Answer the question using the wiki.",
-    max_turns=6,
+    max_turns=12,
 )
