@@ -42,15 +42,18 @@ def search(query: str) -> str:
 @tool
 def read_page(title: str) -> str:
     """Read a wiki page. Ends with previews of the wiki pages it mentions, like
-    the links on a web page, to follow a chain to the next page."""
+    the links on a web page, to follow a chain to the next page, and of the pages
+    that mention it, like "What links here"."""
     text = wiki.PAGES.get(title)
     if text is None:
         return "Page not found."
     links = _linked_pages(title, text)
-    if not links:
-        return text
-    previews = "\n".join(f"- {t}: {wiki.PAGES[t][:SNIPPET_CHARS]}" for t in links)
-    return f"{text}\n\nLinked pages:\n{previews}"
+    if links:
+        text += "\n\nLinked pages:\n" + _previews(links)
+    mentions = _BACKLINKS.get(title, [])[:MAX_LINKS]
+    if mentions:
+        text += "\n\nPages that mention it:\n" + _previews(mentions)
+    return text
 
 
 def _words(text: str) -> list[str]:
@@ -64,6 +67,20 @@ def _linked_pages(title: str, text: str) -> list[str]:
         if target != title and target not in linked:
             linked.append(target)
     return linked[:MAX_LINKS]
+
+
+def _previews(titles: list[str]) -> str:
+    return "\n".join(f"- {t}: {wiki.PAGES[t][:SNIPPET_CHARS]}" for t in titles)
+
+
+def _backlinks() -> dict[str, list[str]]:
+    """For each page, the pages whose text links to it."""
+    backlinks: dict[str, list[str]] = {}
+    for title, text in wiki.PAGES.items():
+        for target in {_LINK_TARGETS[m.group(0)] for m in _LINK_PATTERN.finditer(text)}:
+            if target != title:
+                backlinks.setdefault(target, []).append(title)
+    return backlinks
 
 
 def _link_targets() -> dict[str, str]:
@@ -95,3 +112,4 @@ _LINK_PATTERN = re.compile(
         for k in sorted(_LINK_TARGETS, key=len, reverse=True)
     )
 )
+_BACKLINKS = _backlinks()
