@@ -20,6 +20,9 @@ How to work:
    going until you have read the page that states the final fact.
 3. Answer only from what the pages you read say, not from memory. Answer exactly
    what was asked: the last step of the chain, not an intermediate one.
+4. The wiki is small and has only some pages. When rewording a search keeps
+   returning the same pages, what you want is not there: stop searching and
+   answer from the best candidate among the pages and previews you have seen.
 
 Give one short, committed answer first (a name, date, number, yes/no), then one
 sentence on which pages support it. Never hedge between several answers."""
