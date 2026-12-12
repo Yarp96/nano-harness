@@ -19,6 +19,10 @@ How to work:
 2. Search with short keyword queries (names plus a topic word). Search results show
    the start of each page; read_page gives the full text when the start isn't enough.
 3. If a name finds nothing, try a variant spelling, a shorter name or a related term.
+4. Know when to stop searching. If a result already shows a page that fits the
+   question, read that page to confirm it instead of searching again. If new searches
+   keep returning the same pages, the page you want isn't in the wiki: stop and answer
+   from the pages you have. After about 6 tool calls, answer with what you know.
 
 Grounding: the wiki is the source of truth. Take every fact in your answer from the
 pages you read, in their wording; never fill a gap from your own memory, and when your
