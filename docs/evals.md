@@ -34,6 +34,8 @@ its runs; the version's score is the mean of its tasks.
 | `[evals]` `repeats` | 1 | runs per task; more runs, less noise |
 | `[evals]` `concurrency` | 4 | runs at the same time |
 | `[judge]` `model` | | any `"provider:model"` |
+| `[judge]` `cases` | `evals/judge_cases.jsonl` | runs you graded, to check the judge (`nh judge accept` writes them) |
+| `[judge]` `holdout` | | more graded runs, never shown: they catch a rubric fitted to the visible cases |
 
 `[boost]` settings are in [optimize.md](optimize.md#harnesstoml-boost).
 
@@ -45,10 +47,35 @@ its runs; the version's score is the mean of its tasks.
 | `nh bench` | runs the evals: `results.json`, `report.md` and `traces.jsonl` in `.nh/bench/` |
 | `nh compare A B` | the gate between two benches |
 | `nh report [folder \| vN]` | print a bench folder's report, or a boost version's |
+| `nh judge dispute <folder \| vN> <task> --score S --why "..."` | say a run's judge score looks wrong |
+| `nh judge list` / `accept N` / `reject N` | settle the disputes: accepted ones become judge cases |
+| `nh judge check [--rubric other.md]` | grade the judge cases again: does the judge agree with you? |
 
 A bench folder holds `results.json` (every run), `report.md` (the score, every task,
 the worst tasks with the judge's reasoning and full transcripts) and `traces.jsonl`
 (every event). Hidden tasks' details go to its `hidden/` folder.
+
+## Checking the judge
+
+The judge makes mistakes too: a correct answer scored 0 because the question was
+ambiguous, reasoning that misreads the conversation. Fixing it must not depend on the
+agent's score, because a looser rubric always raises the score. So:
+
+1. Anyone who spots a wrong verdict files a **dispute** (`nh judge dispute`): the
+   run, the judge's score, the score it should have had, and why. `/boost-agent`
+   does this while it works, without changing anything.
+2. You settle each dispute: `/boost-agent` shows you each one and asks accept, accept
+   with your own score, or reject, then runs the command for you (or run
+   `nh judge list`, then `accept` or `reject`, yourself). An accepted
+   dispute becomes a **judge case**: a run with the score you say is right. The
+   judge cases test the judge, as the tasks test the agent.
+3. `nh judge check` grades every case again and shows how often the judge agrees with
+   you and how much its scores vary. `--rubric candidate.md` compares a rubric change
+   with the current rubric: keep it only if it agrees with you more, including on
+   the hidden cases in `[judge] holdout`.
+
+Change the judge between improvement sessions only: within a session it must stay the
+same, or scores can't be compared.
 
 ## From Python
 

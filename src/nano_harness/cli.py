@@ -14,8 +14,9 @@ from pathlib import Path
 
 from nano_harness import providers
 from nano_harness.errors import AuthError
+from nano_harness.evals import judge_cases
 from nano_harness.evals.check import check_agent
-from nano_harness.evals.config import CONFIG_FILE, load_config
+from nano_harness.evals.config import CONFIG_FILE, Config, load_config
 from nano_harness.evals.gate import compare, format_comparison, load_runs
 from nano_harness.evals.runner import BenchResult, RunRecord, bench
 from nano_harness.optimize import starter, versions
@@ -74,6 +75,39 @@ def main(argv: list[str] | None = None) -> int:
         help="a bench folder, or a boost version like v2 (default: the latest version)",
     )
     r.set_defaults(run=_report)
+
+    j = commands.add_parser("judge", help="check the judge against runs you graded")
+    judge_steps = j.add_subparsers(dest="step", required=True)
+    jd = judge_steps.add_parser(
+        "dispute", parents=[config], help="say a run's judge score looks wrong"
+    )
+    jd.add_argument("bench", help="a bench folder, or a boost version like v2")
+    jd.add_argument("task", help="the task id")
+    jd.add_argument(  # not `run`: that's the command's handler
+        "--run", dest="run_number", type=int, default=1, help="which run (default: 1)"
+    )
+    jd.add_argument("--score", type=float, required=True, help="what it should be")
+    jd.add_argument("--why", required=True, help="why the judge's score is wrong")
+    jd.set_defaults(run=_judge_dispute)
+    jl = judge_steps.add_parser(
+        "list", parents=[config], help="the open disputes, to settle"
+    )
+    jl.set_defaults(run=_judge_list)
+    ja = judge_steps.add_parser(
+        "accept", parents=[config], help="(you) make dispute N a judge case"
+    )
+    ja.add_argument("n", type=int, help="the dispute's number (nh judge list)")
+    ja.add_argument("--score", type=float, help="your score, if not the disputed one")
+    ja.set_defaults(run=_judge_accept)
+    jr = judge_steps.add_parser("reject", parents=[config], help="(you) drop dispute N")
+    jr.add_argument("n", type=int, help="the dispute's number (nh judge list)")
+    jr.set_defaults(run=_judge_reject)
+    jc = judge_steps.add_parser(
+        "check", parents=[config], help="grade the judge cases again: does it agree?"
+    )
+    jc.add_argument("--rubric", help="a rubric to try, compared with the current one")
+    jc.add_argument("--runs", type=int, default=3, help="judge runs per case")
+    jc.set_defaults(run=_judge_check)
 
     boost = commands.add_parser(
         "boost", help="improve the agent, one version at a time"
@@ -187,18 +221,83 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    if args.which and Path(args.which).is_dir():  # a bench folder
-        path = Path(args.which) / "report.md"
-        if not path.is_file():
-            raise ValueError(f"No report.md in {args.which}")
-    else:
-        n = None
-        if args.which:
-            if not re.fullmatch(r"v?\d+", args.which):
-                raise ValueError(f"Not a bench folder or a version: {args.which}")
-            n = int(args.which.lstrip("v"))
-        path = versions.report_path(load_config(args.config), n)
+    folder = _bench_folder(load_config(args.config), args.which)
+    path = folder / "report.md"
+    if not path.is_file():
+        raise ValueError(f"No report.md in {folder}")
     print(path.read_text(encoding="utf-8"))
+    return 0
+
+
+def _judge_dispute(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    folder = _bench_folder(config, args.bench)
+    case = judge_cases.dispute(
+        config, folder, args.task, args.score, args.why, repeat=args.run_number
+    )
+    n = len(judge_cases.load_disputes(config))
+    print(
+        f"dispute {n}: {case['id']}, judge {case['judge_score']:.2f},"
+        f" should be {case['should_be']:.2f}"
+    )
+    return 0
+
+
+def _judge_list(args: argparse.Namespace) -> int:
+    disputes = judge_cases.load_disputes(load_config(args.config))
+    if not disputes:
+        print("No open disputes.")
+    for n, d in enumerate(disputes, 1):
+        print(
+            f"{n}. {d['id']}: judge {d['judge_score']:.2f}, should be"
+            f" {d['should_be']:.2f}\n   why: {d['why']}"
+            f"\n   judge's reasoning: {d.get('judge_reasoning') or '-'}"
+        )
+    if disputes:
+        print("\nsettle each: nh judge accept N [--score S], or nh judge reject N")
+    return 0
+
+
+def _judge_accept(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    path = judge_cases.accept(config, args.n, args.score)
+    print(f"dispute {args.n} is now a judge case in {path}")
+    if config.judge_cases is None:
+        cases = path.relative_to(config.root).as_posix()
+        print(f'add it to {CONFIG_FILE}, under [judge]: cases = "{cases}"')
+    return 0
+
+
+def _judge_reject(args: argparse.Namespace) -> int:
+    case = judge_cases.reject(load_config(args.config), args.n)
+    print(f"dropped dispute {args.n} ({case['id']})")
+    return 0
+
+
+async def _judge_check(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    rubrics = [config.rubric] + ([Path(args.rubric)] if args.rubric else [])
+    checks = []
+    try:
+        for rubric in rubrics:
+            print(f"rubric {rubric}")
+            check = await judge_cases.check_judge(
+                config, rubric, args.runs, on_case=_print_case
+            )
+            checks.append(check)
+    finally:
+        await providers.aclose()
+    for check in checks:
+        print(f"\n{check.rubric}")
+        print(f"  visible: {judge_cases.summary(check, hidden=False)}")
+        if any(r.hidden for r in check.results):
+            print(f"  hidden:  {judge_cases.summary(check, hidden=True)}")
+    if len(checks) == 2:
+        now, new = checks
+        better = judge_cases.agreement(new, False) > judge_cases.agreement(now, False)
+        held = judge_cases.agreement(new, True) >= judge_cases.agreement(now, True)
+        verdict = "agrees with you more" if better and held else "is no better"
+        print(f"\nthe new rubric {verdict}")
     return 0
 
 
@@ -257,6 +356,27 @@ def _boost_finish(args: argparse.Namespace) -> int:
 
 
 # --- Output ---
+
+
+def _bench_folder(config: Config, which: str | None) -> Path:
+    """A bench folder given as a path, or a boost version like v2 (default: the
+    latest version)."""
+    if which and Path(which).is_dir():
+        return Path(which)
+    n = None
+    if which:
+        if not re.fullmatch(r"v?\d+", which):
+            raise ValueError(f"Not a bench folder or a version: {which}")
+        n = int(which.lstrip("v"))
+    return versions.report_path(config, n).parent
+
+
+def _print_case(r: judge_cases.CaseResult) -> None:
+    if r.hidden:  # its id could reveal the task
+        return
+    mark = "✓" if r.agrees else "✗"
+    scores = " ".join(f"{s:.2f}" for s in r.scores) or "-"
+    print(f"  {mark} {r.id}  you {r.should_be:.2f}  judge {scores}")
 
 
 def _print_run(r: RunRecord) -> None:

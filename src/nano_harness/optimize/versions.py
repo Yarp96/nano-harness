@@ -466,7 +466,7 @@ def _check_editable(config: Config) -> None:
             ' change (e.g. ["my_agent/"])'
         )
     locked = [config.root / CONFIG_FILE, config.tasks, config.rubric, config.checks]
-    locked += [config.holdout, config.adapter]
+    locked += [config.holdout, config.adapter, config.judge_cases, config.judge_holdout]
     for entry in config.editable:
         path = (config.root / entry).resolve()
         if not path.is_relative_to(config.root):

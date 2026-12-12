@@ -62,6 +62,26 @@ main folder. Keep running `nh` from the main project.
    on both versions before deciding; that takes a little longer.
 7. Start the next round, until `nh boost status` shows the budget is used.
 
+## When the judge seems wrong
+
+While reading transcripts, you'll sometimes disagree with the judge: a correct answer
+scored 0, a wrong one scored 1, reasoning that contradicts the rubric or misreads
+the conversation. Don't change the rubric or the evals, and don't shape the agent
+around the mistake. File a dispute and carry on:
+
+```bash
+nh judge dispute <version, e.g. v2> <task id> --run <n> --score <what it should be> --why "<what the judge got wrong>"
+```
+
+Dispute only clear mistakes, with the evidence in `--why` (what the conversation or
+the agent's data shows), in either direction: a score too low or too high. Any
+version's runs can be disputed, rejected ones included. When the judge makes the
+same mistake on several runs, dispute one and say so in `--why`. A dispute changes
+no score; the user settles it at Finish (`accept` or `reject` only on their answer).
+
+A wrong expected answer is not a judge mistake: the judge is right to follow the
+reference. List those for the user at the end instead (see Finish).
+
 ## Finish
 
 Run `nh boost finish --remove-worktree`. Then tell the user the score from v0 to the
@@ -71,7 +91,9 @@ the user's decision.
 
 If you saw failures the agent can't fix because the evals are wrong (an expected
 answer the agent's data contradicts, a task missing what it needs), list them for
-the user: fixing the evals is their call, between sessions.
+the user: fixing the evals is their call, between sessions. If you filed disputes,
+say so and offer to go through them now: [evals.md](evals.md) "Fix the judge" step 1
+(you ask about each, the user chooses, you run the command).
 
 ## When something goes wrong
 

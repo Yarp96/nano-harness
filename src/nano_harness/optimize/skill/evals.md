@@ -88,3 +88,31 @@ afterwards.
 Check that `editable` in `[boost]` lists what may change (usually the agent's
 folder), then ask the user to commit the evals, or commit them with their go-ahead.
 Then continue with [optimize.md](optimize.md) if the user wants the agent improved.
+
+## Fix the judge
+
+Between improvement sessions, never during one: the judge must stay the same within
+a session, or scores can't be compared.
+
+1. **Settle the disputes** with the user, one at a time. `nh judge list` shows each:
+   the run, the judge's score and reasoning, the score it should have had and why.
+   Show the user each dispute in plain words (the question, the agent's answer, what
+   the judge said, what the dispute says) and ask them to choose: accept, accept
+   with their own score, or reject. Use your question tool if you have one. Then run
+   what they chose: `nh judge accept N` (with `--score S` if they gave a score) makes
+   it a **judge case**, a run with the score the user says is right;
+   `nh judge reject N` drops it. Never choose for them: no answer, no command.
+2. **Hidden judge cases.** Once there are about 10 cases, suggest the user moves a
+   few into a separate file of their own and adds `holdout = "<file>"` under
+   `[judge]`. Never open it afterwards: it shows whether a rubric fix works beyond
+   the cases you saw.
+3. **Measure the judge**: `nh judge check` grades every case again (3 times each) and
+   shows where the judge agrees with the user and how much its scores vary.
+4. **Try a fix.** Write a candidate rubric in a new file, aimed at the kind of
+   mistake (an ambiguous question, wording the judge reads too strictly), never at
+   one case. `nh judge check --rubric <candidate>` compares it with the current one.
+   Keep it only if it agrees with the user more and does no worse on hidden cases;
+   then, with the user's approval, replace the rubric with it. A stronger judge model
+   is the other fix to try.
+5. After a rubric or judge change, old scores aren't comparable: the next session's
+   baseline is benched again under the new judge.

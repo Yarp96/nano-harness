@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 
 from nano_harness.loop import generate
-from nano_harness.messages import RunResult, Usage, transcript
+from nano_harness.messages import Usage
 
 INSTRUCTIONS = """
 ---
@@ -22,16 +22,17 @@ class Verdict:
 
 
 async def judge(
-    model: str, rubric: str, task: dict, result: RunResult
+    model: str, rubric: str, task: dict, conversation: str
 ) -> tuple[Verdict, Usage]:
-    """Score one run. Raises ValueError if the judge's reply can't be parsed."""
+    """Score one run from its conversation as text (`messages.transcript`).
+    Raises ValueError if the judge's reply can't be parsed."""
     details = {k: v for k, v in task.items() if k not in ("id", "input", "expected")}
     sections = [f"## Task\n{task['input']}"]
     if "expected" in task:
         sections.append(f"## Expected outcome\n{task['expected']}")
     if details:
         sections.append(f"## Task details\n{json.dumps(details, ensure_ascii=False)}")
-    sections.append(f"## Conversation\n{transcript(result.history)}")
+    sections.append(f"## Conversation\n{conversation}")
 
     resp = await generate(
         model,

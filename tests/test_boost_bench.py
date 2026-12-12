@@ -4,6 +4,7 @@ The agent and the judge use fake providers, so nothing touches the network.
 """
 
 import json
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -13,11 +14,12 @@ import pytest
 from nano_harness import providers, tracing
 from nano_harness.cli import main
 from nano_harness.errors import AuthError
+from nano_harness.evals import judge_cases
 from nano_harness.evals.config import Config, load_agent, load_config
 from nano_harness.evals.judge import judge
 from nano_harness.evals.runner import bench
 from nano_harness.evals.tasks import load_checks, load_tasks
-from nano_harness.messages import Message, RunResult, TextPart
+from nano_harness.messages import Message, RunResult, TextPart, transcript
 from nano_harness.providers.fake import make_response
 
 # The agent under test: answers "answer: <input>", fails on some inputs
@@ -394,7 +396,7 @@ async def test_judge_parses_and_clamps_the_verdict():
         history=[Message(role="user", parts=[TextPart("hi")])],
     )
     verdict, usage = await judge(
-        "judgetest:m", "Rubric", {"id": "a", "input": "hi"}, result
+        "judgetest:m", "Rubric", {"id": "a", "input": "hi"}, transcript(result.history)
     )
     assert verdict.reasoning == "great"
     assert verdict.score == 1.0
@@ -403,9 +405,8 @@ async def test_judge_parses_and_clamps_the_verdict():
 
 async def test_judge_rejects_unparsable_reply():
     providers.register("judgebad", lambda **kw: JudgeProvider("I think 0.8"))
-    result = RunResult(message=Message(role="assistant"))
     with pytest.raises(ValueError, match="not a valid verdict"):
-        await judge("judgebad:m", "Rubric", {"id": "a", "input": "hi"}, result)
+        await judge("judgebad:m", "Rubric", {"id": "a", "input": "hi"}, "user: hi")
 
 
 # --- runner ---
@@ -629,3 +630,110 @@ def test_cli_bench_prints_summary(tmp_path, capsys):
 def test_cli_reports_config_errors(tmp_path, capsys):
     assert main(["bench", "-c", str(tmp_path / "missing.toml")]) == 2
     assert "No config found" in capsys.readouterr().err
+
+
+# --- judge cases ---
+
+
+class RubricJudge:
+    """Fake judge: 1.0 when the rubric says "lenient", else 0.0."""
+
+    name = "rubricjudge"
+
+    async def complete(self, req):
+        score = 1.0 if "lenient" in (req.system or "") else 0.0
+        return make_response(text=json.dumps({"reasoning": "graded", "score": score}))
+
+
+async def test_judge_cases_from_dispute_to_check(tmp_path):
+    tasks = [{"id": "a", "input": "hi"}, {"id": "b", "input": "yo"}]
+    config = load_config(make_project(tmp_path, tasks))
+    out = tmp_path / "out"
+    await bench(config, out)  # the judge gives 0.5 to every run
+
+    with pytest.raises(ValueError, match="No visible run #2"):
+        judge_cases.dispute(config, out, "a", 1.0, "it answered", repeat=2)
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        judge_cases.dispute(config, out, "a", 2.0, "it answered")
+    judge_cases.dispute(config, out, "a", 1.0, "it answered")
+    judge_cases.dispute(config, out, "b", 1.0, "it answered too")
+    with pytest.raises(ValueError, match="already disputed"):
+        judge_cases.dispute(config, out, "a", 0.0, "again")
+    disputes = judge_cases.load_disputes(config)
+    assert [d["id"] for d in disputes] == ["a@out#1", "b@out#1"]
+    assert disputes[0]["judge_score"] == 0.5
+    assert disputes[0]["transcript"] == "user: hi\nassistant: answer: hi"
+
+    cases = judge_cases.accept(config, 1)  # a becomes a judge case
+    assert cases == config.root / "evals" / "judge_cases.jsonl"
+    assert judge_cases.reject(config, 1)["id"] == "b@out#1"  # b is now number 1
+    assert judge_cases.load_disputes(config) == []
+    with pytest.raises(ValueError, match="No dispute 1"):
+        judge_cases.accept(config, 1)
+
+    # The user said 1.0: the strict rubric disagrees, a lenient one agrees
+    providers.register("rubricjudge", lambda **kw: RubricJudge())
+    config.judge_model = "rubricjudge:m"
+    lenient = tmp_path / "lenient.md"
+    lenient.write_text("Be lenient.", encoding="utf-8")
+    now = await judge_cases.check_judge(config, repeats=2)
+    new = await judge_cases.check_judge(config, lenient, repeats=2)
+    assert [r.scores for r in now.results] == [[0.0, 0.0]]
+    assert not now.results[0].agrees and new.results[0].agrees
+    assert judge_cases.summary(new, hidden=False).startswith("agrees on 1 of 1")
+
+
+def test_cli_judge_check_hides_holdout_cases(tmp_path, capsys):
+    config_path = make_project(tmp_path, [{"id": "a", "input": "hi"}])
+    case = {
+        "task": {"id": "a", "input": "hi"},
+        "transcript": "user: hi\nassistant: answer: hi",
+        "should_be": 1.0,
+    }
+    (tmp_path / "evals").mkdir()
+    (tmp_path / "evals" / "judge_cases.jsonl").write_text(
+        json.dumps({"id": "seen", **case}) + "\n", encoding="utf-8"
+    )
+    (tmp_path / "judge_holdout.jsonl").write_text(
+        json.dumps({"id": "secret-case", **case}) + "\n", encoding="utf-8"
+    )
+    providers.register("rubricjudge", lambda **kw: RubricJudge())
+    text = config_path.read_text(encoding="utf-8")
+    text = re.sub(r'model = ".*"', 'model = "rubricjudge:m"', text)
+    text = text.replace("[judge]\n", '[judge]\nholdout = "judge_holdout.jsonl"\n')
+    config_path.write_text(text, encoding="utf-8")
+    lenient = tmp_path / "lenient.md"
+    lenient.write_text("Be lenient.", encoding="utf-8")
+
+    cfg = ["-c", str(config_path)]
+    assert main(["judge", "check", "--rubric", str(lenient), "--runs", "1", *cfg]) == 0
+    out = capsys.readouterr().out
+    assert "✗ seen  you 1.00  judge 0.00" in out
+    assert "✓ seen  you 1.00  judge 1.00" in out
+    assert "secret-case" not in out  # hidden: counted, never shown
+    assert "hidden:  agrees on 1 of 1" in out
+    assert out.rstrip().endswith("the new rubric agrees with you more")
+
+    assert main(["judge", "list", *cfg]) == 0
+    assert "No open disputes." in capsys.readouterr().out
+
+
+def test_cli_judge_dispute_list_accept(tmp_path, capsys):
+    config_path = make_project(tmp_path, [{"id": "a", "input": "hi"}])
+    cfg = ["-c", str(config_path)]
+    out = tmp_path / "out"
+    assert main(["bench", "-o", str(out), *cfg]) == 0
+    dispute = ["judge", "dispute", str(out), "a", "--score", "1", "--why", "right"]
+    assert main([*dispute, "--run", "1", *cfg]) == 0
+    assert "dispute 1: a@out#1, judge 0.50, should be 1.00" in capsys.readouterr().out
+    assert main([*dispute, *cfg]) == 2  # --run defaults to 1: the same run again
+    assert "already disputed" in capsys.readouterr().err
+
+    assert main(["judge", "list", *cfg]) == 0
+    assert "1. a@out#1: judge 0.50, should be 1.00\n   why: right" in (
+        capsys.readouterr().out
+    )
+    assert main(["judge", "accept", "1", "--score", "0.9", *cfg]) == 0
+    assert 'cases = "evals/judge_cases.jsonl"' in capsys.readouterr().out
+    case = json.loads((tmp_path / "evals" / "judge_cases.jsonl").read_text("utf-8"))
+    assert case["should_be"] == 0.9

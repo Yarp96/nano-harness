@@ -28,6 +28,8 @@ class Config:
     required: list[str] = field(default_factory=list)  # zero a run if failed
     timeout: float | None = 300.0  # seconds one run may take (None: no limit)
     judge_model: str | None = None
+    judge_cases: Path | None = None  # runs graded by the user, to check the judge
+    judge_holdout: Path | None = None  # more of them, never shown
     repeats: int = 1  # runs per task
     concurrency: int = 4  # runs at the same time
     threshold: float = 0.05  # score gain needed to keep a version
@@ -72,6 +74,8 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         required=list(evals.get("required", [])),
         timeout=float(evals["timeout"]) if "timeout" in evals else 300.0,
         judge_model=judge.get("model"),
+        judge_cases=root / judge["cases"] if "cases" in judge else None,
+        judge_holdout=root / judge["holdout"] if "holdout" in judge else None,
         # Run settings belong in [evals]; [boost] is still read for older files
         repeats=int(evals.get("repeats", boost.get("repeats", 1))),
         concurrency=int(evals.get("concurrency", boost.get("concurrency", 4))),
@@ -93,7 +97,8 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
     if config.rubric is not None and config.judge_model is None:
         raise ValueError(f'{path.name}: a rubric needs [judge] model = "provider:..."')
     evals_files = [config.tasks, config.adapter, config.rubric, config.checks]
-    for file in (*evals_files, config.holdout):
+    # The cases file may not exist yet: `nh judge accept` creates it
+    for file in (*evals_files, config.holdout, config.judge_holdout):
         if file is not None and not file.is_file():
             raise ValueError(f"{path.name}: file not found: {file}")
     counts = [config.repeats, config.concurrency, config.versions, config.patience]

@@ -30,15 +30,16 @@ You help the user measure their agent and then improve it, with `nh`
 | The evals are still the starter ones (tasks `example-1`, `example-2`; judge model `"provider:model"`) | [evals.md](evals.md) |
 | The user has a benchmark with its own tasks and grading, or wants one | [adapter.md](adapter.md) |
 | The evals are written but the user hasn't approved them yet | [evals.md](evals.md), from "Check the evals" |
+| Open disputes about the judge (`nh judge list`), between sessions | [evals.md](evals.md), "Fix the judge" |
 | `nh boost status` shows an open session, or the evals are approved | [optimize.md](optimize.md) |
 
 If the user asked for one thing only ("write evals", "improve it"), do that one.
 
 ## Rules for every phase
 
-- Hidden tasks (the `holdout` file in `harness.toml`, and any `hidden/` folder of
-  results) are never opened once they exist. They check that changes help beyond the
-  tasks you can see.
+- Hidden files (the `holdout` files under `[evals]` and `[judge]` in
+  `harness.toml`, and any `hidden/` folder of results) are never opened once they
+  exist. They check that changes help beyond what you can see.
 - Don't change nano-harness itself, and don't add dependencies.
 - A setup problem (missing API key, missing package, an `nh` error that isn't about
   your work): stop and tell the user; don't work around it.

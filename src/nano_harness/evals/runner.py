@@ -221,7 +221,7 @@ async def _run_task(
             try:
                 async with span("judge"):
                     verdict, record.judge_usage = await judge(
-                        config.judge_model, rubric, task, result
+                        config.judge_model, rubric, task, record.transcript
                     )
             except (HarnessError, ValueError) as exc:
                 record.error = f"judge: {type(exc).__name__}: {exc}"
