@@ -105,7 +105,9 @@ def main(argv: list[str] | None = None) -> int:
     jc = judge_steps.add_parser(
         "check", parents=[config], help="grade the judge cases again: does it agree?"
     )
-    jc.add_argument("--rubric", help="a rubric to try, compared with the current one")
+    jc.add_argument(
+        "--prompt", help="a judge prompt to try, compared with the current one"
+    )
     jc.add_argument("--runs", type=int, default=3, help="judge runs per case")
     jc.set_defaults(run=_judge_check)
 
@@ -153,7 +155,7 @@ def _init(args: argparse.Namespace) -> int:
     print(
         "\nnext:"
         "\n  1. harness.toml: set the agent, the judge model and what's editable"
-        "\n  2. evals/: write real tasks, the rubric, and checks if you like"
+        "\n  2. evals/: write real tasks, the judge prompt, and checks if you like"
         " (or run /boost-agent to draft them with you)"
         "\n  3. nh check, then nh bench to see the baseline"
         "\n  4. commit, then run /boost-agent in your coding agent"
@@ -273,13 +275,13 @@ def _judge_reject(args: argparse.Namespace) -> int:
 
 async def _judge_check(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    rubrics = [config.rubric] + ([Path(args.rubric)] if args.rubric else [])
+    prompts = [config.judge_prompt] + ([Path(args.prompt)] if args.prompt else [])
     checks = []
     try:
-        for rubric in rubrics:
-            print(f"rubric {rubric}")
+        for prompt in prompts:
+            print(f"judge prompt {prompt}")
             check = await judge_cases.check_judge(
-                config, rubric, args.runs, on_case=_print_case
+                config, prompt, args.runs, on_case=_print_case
             )
             checks.append(check)
             print(f"  visible: {judge_cases.summary(check, hidden=False)}")
@@ -293,7 +295,7 @@ async def _judge_check(args: argparse.Namespace) -> int:
         better = judge_cases.agreement(new, False) > judge_cases.agreement(now, False)
         held = judge_cases.agreement(new, True) >= judge_cases.agreement(now, True)
         verdict = "agrees with you more" if better and held else "is no better"
-        print(f"the new rubric {verdict}")
+        print(f"the new judge prompt {verdict}")
     return 0
 
 

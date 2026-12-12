@@ -9,7 +9,7 @@ room to improve.
 | `support_agent/` | the agent: `agent.py`, `tools.py`, `system.md` | yes |
 | `store.py` | the store's orders, FAQ and refund function (no side effects) | no |
 | `evals/tasks.jsonl` | 16 customer messages, with expected outcomes | no |
-| `evals/rubric.md` | how the judge grades a conversation | no |
+| `evals/judge_prompt.md` | how the judge grades a conversation | no |
 | `evals/checks.py` | code checks: right refund decision, required terms mentioned | no |
 | `harness.toml` | models, budget, what's editable | no |
 

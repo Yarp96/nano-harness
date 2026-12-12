@@ -5,13 +5,13 @@ agent = "support_agent/agent.py"
 
 [evals]
 tasks  = "evals/tasks.jsonl"
-rubric = "evals/rubric.md"
 checks = "evals/checks.py"
 required = ["refund_decision"]        # a wrong refund decision scores the run 0
 repeats  = 1
 
 [judge]
-model = "openai:gpt-6-luna"           # same cheap model as the agent
+model  = "openai:gpt-6-luna"          # same cheap model as the agent
+prompt = "evals/judge_prompt.md"
 
 [boost]
 versions  = 3

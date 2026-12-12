@@ -21,7 +21,6 @@ agent = "{agent}"
 
 [evals]
 tasks  = "evals/tasks.jsonl"          # one task per line: {{"id": ..., "input": ...}}
-rubric = "evals/rubric.md"            # what a good answer is, for the judge
 checks = "evals/checks.py"            # optional code checks
 repeats = 1                           # runs per task; more repeats, less noise
 # required = ["answered"]             # checks that score a run 0 when they fail
@@ -30,7 +29,8 @@ repeats = 1                           # runs per task; more repeats, less noise
 # holdout = "evals/holdout.jsonl"
 
 [judge]
-model = "provider:model"              # set it: any "provider:model", e.g. "openai:..."
+model  = "provider:model"             # set it: any "provider:model", e.g. "openai:..."
+prompt = "evals/judge_prompt.md"      # how the judge grades a run
 
 [boost]
 versions  = 3                         # changes /boost-agent may try
@@ -44,10 +44,10 @@ TASKS = """\
 {"id": "example-2", "input": "A harder request", "expected": "A good outcome"}
 """
 
-RUBRIC = """\
-# Rubric
+JUDGE_PROMPT = """\
+# Judge prompt
 
-What a good answer is for this agent. The judge reads this rubric, the task, its
+What a good answer is for this agent. The judge reads this prompt, the task, its
 expected outcome and the whole conversation (tool calls included), then scores the
 run from 0 to 1.
 
@@ -85,7 +85,7 @@ def init(folder: Path, agent: str | None = None) -> list[tuple[Path, str]]:
 
     for name, text in (
         ("tasks.jsonl", TASKS),
-        ("rubric.md", RUBRIC),
+        ("judge_prompt.md", JUDGE_PROMPT),
         ("checks.py", CHECKS),
     ):
         path = folder / "evals" / name

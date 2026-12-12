@@ -6,7 +6,7 @@ keeps a change only when the score is measurably better. `nh` does the measuring
 the bookkeeping, so the rules hold even when the coding agent gets things wrong.
 
 The skill looks at where the project stands first. With no evals yet, it builds them
-with you (tasks, rubric, checks, or an adapter for an existing benchmark), benches
+with you (tasks, judge prompt, checks, or an adapter for an existing benchmark), benches
 them to catch mistakes, and waits for your approval. Then it improves the agent on
 its own. Its guides are in the installed skill folder: `SKILL.md` picks the step,
 `evals.md`, `adapter.md` and `optimize.md` describe each one.
@@ -50,7 +50,7 @@ kept when all three hold:
 ## What can't change
 
 Only the `editable` paths may change. `nh boost decide` checks every file changed since
-the best version, across all commits, and refuses locked ones: the evals, the rubric,
+the best version, across all commits, and refuses locked ones: the evals, the judge prompt,
 the checks, the hidden tasks and `harness.toml` itself. The coding agent commits with
 plain git in the worktree; `decide` turns those commits into the next version.
 

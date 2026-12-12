@@ -68,12 +68,12 @@ def test_init_never_overwrites_the_users_files(tmp_path):
     (tmp_path / "harness.toml").write_text("mine", encoding="utf-8")
     (tmp_path / ".gitignore").write_text("*.log", encoding="utf-8")
     init(tmp_path)
-    (tmp_path / "evals" / "rubric.md").write_text("my rubric", encoding="utf-8")
+    (tmp_path / "evals" / "judge_prompt.md").write_text("mine", encoding="utf-8")
     (tmp_path / SKILL_DIR / "evals.md").write_text("an old guide", encoding="utf-8")
 
     done = dict(init(tmp_path))
     assert done[tmp_path / "harness.toml"] == "kept (already there)"
-    assert done[tmp_path / "evals" / "rubric.md"] == "kept (already there)"
+    assert done[tmp_path / "evals" / "judge_prompt.md"] == "kept (already there)"
     assert done[tmp_path / ".gitignore"] == "kept (.nh/ already ignored)"
     assert done[tmp_path / SKILL_DIR] == "updated"  # the skill belongs to nh
     assert (tmp_path / "harness.toml").read_text(encoding="utf-8") == "mine"

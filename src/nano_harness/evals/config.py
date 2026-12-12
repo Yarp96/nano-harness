@@ -22,12 +22,12 @@ class Config:
     agent: str  # file defining `agent`, e.g. "my_agent/agent.py" (or "...py:name")
     tasks: Path | None = None  # tasks.jsonl, or else an adapter runs the tasks
     adapter: Path | None = None  # a module that lists, runs and scores tasks
-    rubric: Path | None = None
     checks: Path | None = None
     holdout: Path | None = None  # hidden tasks: count in the score, never shown
     required: list[str] = field(default_factory=list)  # zero a run if failed
     timeout: float | None = 300.0  # seconds one run may take (None: no limit)
     judge_model: str | None = None
+    judge_prompt: Path | None = None  # how the judge grades a run
     judge_cases: Path | None = None  # runs graded by the user, to check the judge
     judge_holdout: Path | None = None  # more of them, never shown
     repeats: int = 1  # runs per task
@@ -57,10 +57,14 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         raise ValueError(f'{path.name}: missing `agent = "path/to/agent.py"`')
     if "tasks" not in evals and "adapter" not in evals:
         raise ValueError(f"{path.name}: missing `tasks` (or an `adapter`) in [evals]")
-    if "adapter" in evals and evals.keys() & {"tasks", "rubric", "checks", "holdout"}:
+    if "rubric" in evals:
+        raise ValueError(f"{path.name}: `rubric` in [evals] is now `prompt` in [judge]")
+    if "adapter" in evals and (
+        evals.keys() & {"tasks", "checks", "holdout"} or "prompt" in judge
+    ):
         raise ValueError(
             f"{path.name}: with an `adapter`, it runs and scores the tasks: remove"
-            " tasks, rubric, checks and holdout from [evals]"
+            " tasks, checks and holdout from [evals], and prompt from [judge]"
         )
 
     config = Config(
@@ -68,12 +72,12 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         agent=data["agent"],
         tasks=root / evals["tasks"] if "tasks" in evals else None,
         adapter=root / evals["adapter"] if "adapter" in evals else None,
-        rubric=root / evals["rubric"] if "rubric" in evals else None,
         checks=root / evals["checks"] if "checks" in evals else None,
         holdout=root / evals["holdout"] if "holdout" in evals else None,
         required=list(evals.get("required", [])),
         timeout=float(evals["timeout"]) if "timeout" in evals else 300.0,
         judge_model=judge.get("model"),
+        judge_prompt=root / judge["prompt"] if "prompt" in judge else None,
         judge_cases=root / judge["cases"] if "cases" in judge else None,
         judge_holdout=root / judge["holdout"] if "holdout" in judge else None,
         # Run settings belong in [evals]; [boost] is still read for older files
@@ -88,15 +92,19 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         editable=list(boost.get("editable", [])),
     )
 
-    if config.adapter is None and config.rubric is None and config.checks is None:
-        raise ValueError(f"{path.name}: [evals] needs a `rubric`, `checks`, or both")
+    if config.adapter is None and config.judge_prompt is None and config.checks is None:
+        raise ValueError(
+            f"{path.name}: needs a judge prompt ([judge] prompt), checks, or both"
+        )
     if config.timeout is not None and config.timeout <= 0:
         raise ValueError(f"{path.name}: timeout must be more than 0 seconds")
     if config.required and config.checks is None:
         raise ValueError(f"{path.name}: `required` checks need a `checks` file")
-    if config.rubric is not None and config.judge_model is None:
-        raise ValueError(f'{path.name}: a rubric needs [judge] model = "provider:..."')
-    evals_files = [config.tasks, config.adapter, config.rubric, config.checks]
+    if config.judge_prompt is not None and config.judge_model is None:
+        raise ValueError(
+            f'{path.name}: a judge prompt needs [judge] model = "provider:..."'
+        )
+    evals_files = [config.tasks, config.adapter, config.judge_prompt, config.checks]
     # The cases file may not exist yet: `nh judge accept` creates it
     for file in (*evals_files, config.holdout, config.judge_holdout):
         if file is not None and not file.is_file():

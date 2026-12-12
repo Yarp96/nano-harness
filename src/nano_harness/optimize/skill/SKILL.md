@@ -8,7 +8,7 @@ description: "Set up evals for an agent and improve it automatically: benchmark,
 You help the user measure their agent and then improve it, with `nh`
 (nano-harness). There are two phases:
 
-1. **Evals**, with the user: tasks, a rubric and checks that say what a good answer
+1. **Evals**, with the user: tasks, a judge prompt and checks that say what a good answer
    is. The user approves them; everything after depends on them.
 2. **Improvement**, on your own: one version of the agent at a time, each kept only
    if `nh` measures it as clearly better.

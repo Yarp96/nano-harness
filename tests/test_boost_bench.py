@@ -108,9 +108,8 @@ def make_project(
     if judge_reply is not None:
         prefix = f"judge{uuid.uuid4().hex[:8]}"
         providers.register(prefix, lambda **kw: JudgeProvider(judge_reply))
-        (tmp_path / "rubric.md").write_text("Be correct.", encoding="utf-8")
-        evals += 'rubric = "rubric.md"\n'
-        judge_section = f'[judge]\nmodel = "{prefix}:m"\n'
+        (tmp_path / "judge_prompt.md").write_text("Be correct.", encoding="utf-8")
+        judge_section = f'[judge]\nmodel = "{prefix}:m"\nprompt = "judge_prompt.md"\n'
     config = tmp_path / "harness.toml"
     config.write_text(
         f'agent = "{module}.py"\n\n[evals]\n{evals}\n{judge_section}\n{extra}',
@@ -146,18 +145,23 @@ def test_load_config(tmp_path):
     [
         ('[evals]\ntasks = "tasks.jsonl"\nchecks = "checks.py"', "missing `agent"),
         ('agent = "agent.py"\n[evals]\nchecks = "checks.py"', "missing `tasks`"),
-        ('agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"', "needs a `rubric`"),
+        ('agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"', "needs a judge prompt"),
+        (
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\n'
+            '[judge]\nprompt = "r.md"',
+            "a judge prompt needs",
+        ),
         (
             'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"',
-            "[judge]",
+            "is now `prompt`",
         ),
         (
             'agent = "agent.py"\n[evals]\ntasks = "nope.jsonl"\nchecks = "checks.py"',
             "not found",
         ),
         (
-            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrubric = "r.md"\n'
-            'required = ["x"]\n[judge]\nmodel = "a:b"',
+            'agent = "agent.py"\n[evals]\ntasks = "tasks.jsonl"\nrequired = ["x"]\n'
+            '[judge]\nmodel = "a:b"\nprompt = "r.md"',
             "need a `checks` file",
         ),
         (
@@ -396,7 +400,7 @@ async def test_judge_parses_and_clamps_the_verdict():
         history=[Message(role="user", parts=[TextPart("hi")])],
     )
     verdict, usage = await judge(
-        "judgetest:m", "Rubric", {"id": "a", "input": "hi"}, transcript(result.history)
+        "judgetest:m", "Prompt", {"id": "a", "input": "hi"}, transcript(result.history)
     )
     assert verdict.reasoning == "great"
     assert verdict.score == 1.0
@@ -406,7 +410,7 @@ async def test_judge_parses_and_clamps_the_verdict():
 async def test_judge_rejects_unparsable_reply():
     providers.register("judgebad", lambda **kw: JudgeProvider("I think 0.8"))
     with pytest.raises(ValueError, match="not a valid verdict"):
-        await judge("judgebad:m", "Rubric", {"id": "a", "input": "hi"}, "user: hi")
+        await judge("judgebad:m", "Prompt", {"id": "a", "input": "hi"}, "user: hi")
 
 
 # --- runner ---
@@ -635,10 +639,10 @@ def test_cli_reports_config_errors(tmp_path, capsys):
 # --- judge cases ---
 
 
-class RubricJudge:
-    """Fake judge: 1.0 when the rubric says "lenient", else 0.0."""
+class PromptJudge:
+    """Fake judge: 1.0 when the judge prompt says "lenient", else 0.0."""
 
-    name = "rubricjudge"
+    name = "promptjudge"
 
     async def complete(self, req):
         score = 1.0 if "lenient" in (req.system or "") else 0.0
@@ -684,9 +688,9 @@ async def test_judge_cases_from_dispute_to_check(tmp_path):
     for _ in range(2):
         judge_cases.reject(config, 1)
 
-    # The user said 1.0: the strict rubric disagrees, a lenient one agrees
-    providers.register("rubricjudge", lambda **kw: RubricJudge())
-    config.judge_model = "rubricjudge:m"
+    # The user said 1.0: the strict prompt disagrees, a lenient one agrees
+    providers.register("promptjudge", lambda **kw: PromptJudge())
+    config.judge_model = "promptjudge:m"
     lenient = tmp_path / "lenient.md"
     lenient.write_text("Be lenient.", encoding="utf-8")
     now = await judge_cases.check_judge(config, repeats=2)
@@ -710,22 +714,22 @@ def test_cli_judge_check_hides_holdout_cases(tmp_path, capsys):
     (tmp_path / "judge_holdout.jsonl").write_text(
         json.dumps({"id": "secret-case", **case}) + "\n", encoding="utf-8"
     )
-    providers.register("rubricjudge", lambda **kw: RubricJudge())
+    providers.register("promptjudge", lambda **kw: PromptJudge())
     text = config_path.read_text(encoding="utf-8")
-    text = re.sub(r'model = ".*"', 'model = "rubricjudge:m"', text)
+    text = re.sub(r'model = ".*"', 'model = "promptjudge:m"', text)
     text = text.replace("[judge]\n", '[judge]\nholdout = "judge_holdout.jsonl"\n')
     config_path.write_text(text, encoding="utf-8")
     lenient = tmp_path / "lenient.md"
     lenient.write_text("Be lenient.", encoding="utf-8")
 
     cfg = ["-c", str(config_path)]
-    assert main(["judge", "check", "--rubric", str(lenient), "--runs", "1", *cfg]) == 0
+    assert main(["judge", "check", "--prompt", str(lenient), "--runs", "1", *cfg]) == 0
     out = capsys.readouterr().out
     assert "✗ seen  you 1.00  judge 0.00" in out
     assert "✓ seen  you 1.00  judge 1.00" in out
     assert "secret-case" not in out  # hidden: counted, never shown
     assert "hidden:  agrees on 1 of 1" in out
-    assert out.rstrip().endswith("the new rubric agrees with you more")
+    assert out.rstrip().endswith("the new judge prompt agrees with you more")
 
     assert main(["judge", "list", *cfg]) == 0
     assert "No open disputes." in capsys.readouterr().out

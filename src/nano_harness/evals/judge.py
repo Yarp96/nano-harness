@@ -1,4 +1,4 @@
-"""The LLM judge: grades one run against the user's rubric."""
+"""The LLM judge: grades one run following the user's judge prompt."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class Verdict:
 
 
 async def judge(
-    model: str, rubric: str, task: dict, conversation: str
+    model: str, prompt: str, task: dict, conversation: str
 ) -> tuple[Verdict, Usage]:
     """Score one run from its conversation as text (`messages.transcript`).
     Raises ValueError if the judge's reply can't be parsed."""
@@ -37,7 +37,7 @@ async def judge(
     resp = await generate(
         model,
         "\n\n".join(sections),
-        system=rubric.strip() + "\n" + INSTRUCTIONS,
+        system=prompt.strip() + "\n" + INSTRUCTIONS,
         response_format=Verdict,
         max_retries=2,
     )

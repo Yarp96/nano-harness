@@ -122,7 +122,8 @@ async def bench(
             f"required checks not found: {', '.join(missing)}"
             f" (checks: {', '.join(checks)})"
         )
-    rubric = config.rubric.read_text(encoding="utf-8") if config.rubric else None
+    prompt = config.judge_prompt
+    judge_prompt = prompt.read_text(encoding="utf-8") if prompt else None
     repeats = repeats or config.repeats
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -138,7 +139,9 @@ async def bench(
             if adapter is not None:
                 record = await _run_adapter_task(adapter, agent, task, repeat, config)
             else:
-                record = await _run_task(agent, task, repeat, checks, config, rubric)
+                record = await _run_task(
+                    agent, task, repeat, checks, config, judge_prompt
+                )
         record.hidden = task["id"] in hidden_ids
         if on_run is not None:
             on_run(record)
@@ -178,7 +181,7 @@ async def _run_task(
     repeat: int,
     checks: dict[str, Check],
     config: Config,
-    rubric: str | None,
+    judge_prompt: str | None,
 ) -> RunRecord:
     record = RunRecord(task_id=task["id"], repeat=repeat)
     async with span("bench_run", task_id=task["id"], repeat=repeat):
@@ -217,11 +220,11 @@ async def _run_task(
             if value is not None:
                 record.checks[name] = min(1.0, max(0.0, float(value)))
 
-        if rubric is not None and config.judge_model is not None:
+        if judge_prompt is not None and config.judge_model is not None:
             try:
                 async with span("judge"):
                     verdict, record.judge_usage = await judge(
-                        config.judge_model, rubric, task, record.transcript
+                        config.judge_model, judge_prompt, task, record.transcript
                     )
             except (HarnessError, ValueError) as exc:
                 record.error = f"judge: {type(exc).__name__}: {exc}"

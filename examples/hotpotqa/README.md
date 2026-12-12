@@ -10,7 +10,7 @@ al., 2018, CC BY-SA 4.0); the agent, the judge and the checks are ours.
 | `wiki.py`, `wiki.jsonl` | 2,986 pages: each question's two sources plus pages picked to mislead | no |
 | `evals/tasks.jsonl` | 200 questions with the reference answer and source pages | no |
 | `evals/holdout.jsonl` | 100 hidden questions: scored, never shown to the coding agent | no |
-| `evals/rubric.md` | the judge: correct, committed and grounded in what the agent read | no |
+| `evals/judge_prompt.md` | the judge: correct, committed and grounded in what the agent read | no |
 | `evals/checks.py` | `read_sources`: share of the two source pages the agent saw | no |
 | `prepare.py` | rebuilds the data from HotpotQA (already done, output committed) | no |
 

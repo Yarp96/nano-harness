@@ -85,22 +85,23 @@ agent = "my_agent/agent.py"
 
 [evals]
 tasks  = "evals/tasks.jsonl"     # what to ask
-rubric = "evals/rubric.md"       # what a good answer is, for the LLM judge
 checks = "evals/checks.py"       # optional code checks
 
 [judge]
-model = "openai:gpt-6-luna"
+model  = "openai:gpt-6-luna"
+prompt = "evals/judge_prompt.md" # what a good answer is, for the LLM judge
 ```
 
 - **`evals/tasks.jsonl`**: one task per line, e.g.
   `{"id": "status", "input": "Where is my order A-1003?", "expected": "In transit, arriving December 4."}`
-- **`evals/rubric.md`**: plain text. The judge reads it with the task and the whole
-  conversation, tool calls included, and scores each run from 0 to 1.
+- **`evals/judge_prompt.md`**: plain text, the judge's instructions: what a good
+  answer is. The judge reads it with the task and the whole conversation, tool calls
+  included, and scores each run from 0 to 1.
 - **`evals/checks.py`**: `check_*(task, result)` functions for what code can verify
   (a refund was issued, a term was mentioned).
 
 Don't want to write them by hand? Run `/boost-agent` in your coding agent: it reads
-your agent, drafts the tasks, rubric and checks with you, and checks them with a
+your agent, drafts the tasks, judge prompt and checks with you, and checks them with a
 bench before you approve them.
 
 ```bash
@@ -120,7 +121,7 @@ agent (`nh init` installs it for Claude Code):
 
 ```toml
 [boost]
-editable = ["my_agent/"]   # everything else is locked: evals, rubric, config
+editable = ["my_agent/"]   # everything else is locked: evals, judge, config
 versions = 3               # how many changes to try
 ```
 
@@ -128,6 +129,15 @@ The coding agent reads the report, finds why tasks fail, changes the prompt, too
 descriptions or tool code, and commits. `nh boost decide` benches each version and
 keeps it only if the gain is real: above a threshold, not luck, and no hidden task
 worse. Otherwise it reverts.
+
+![How /boost-agent improves an agent, and keeps its judge honest](docs/boost-loop.svg)
+
+The scores are only as good as the judge, and the coding agent can't touch its prompt.
+When a judge score looks wrong, it files a dispute and carries on. At the end you
+settle each one, and the ones you accept become judge cases: runs graded by you.
+`nh judge check` measures how often the judge agrees with you, and a new judge prompt is
+kept only if it agrees more, never because the agent scores higher. More in
+[docs/evals.md](docs/evals.md#checking-the-judge).
 
 Everything happens on a git branch in a worktree next to your project, one commit per
 version. When it's done, review `git diff boost/<session>/v0 boost/<session>` and merge
@@ -145,7 +155,7 @@ More: how sessions work and how a version is kept in
 ## Examples
 
 - [`examples/support/`](examples/support): a customer support agent with planted weak
-  spots, its evals and a rubric.
+  spots, its evals and a judge prompt.
 - [`examples/hotpotqa/`](examples/hotpotqa): question answering over a small wiki built
   from HotpotQA, with hidden questions.
 

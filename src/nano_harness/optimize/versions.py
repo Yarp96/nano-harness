@@ -465,7 +465,8 @@ def _check_editable(config: Config) -> None:
             f"{CONFIG_FILE}: set [boost] editable = [...], the paths /boost-agent may"
             ' change (e.g. ["my_agent/"])'
         )
-    locked = [config.root / CONFIG_FILE, config.tasks, config.rubric, config.checks]
+    locked = [config.root / CONFIG_FILE, config.tasks, config.judge_prompt]
+    locked += [config.checks]
     locked += [config.holdout, config.adapter, config.judge_cases, config.judge_holdout]
     for entry in config.editable:
         path = (config.root / entry).resolve()

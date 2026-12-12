@@ -6,9 +6,10 @@
 - The user settles each: `nh judge accept` turns it into a **judge case** in the
   cases file (`[judge] cases`), `nh judge reject` drops it.
 - `nh judge check` grades every case again and reports how often the judge agrees
-  with the user. A rubric change is worth keeping when agreement goes up, never just
-  because the agent's score does. Cases in `[judge] holdout` count but are never
-  shown, so a rubric fitted to the visible cases shows up as no better on them.
+  with the user. A judge prompt change is worth keeping when agreement goes up,
+  never just because the agent's score does. Cases in `[judge] holdout` count but
+  are never shown, so a prompt fitted to the visible cases shows up as no better on
+  them.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ class CaseResult:
 @dataclass
 class JudgeCheck:
     model: str
-    rubric: Path
+    prompt: Path
     results: list[CaseResult]
     usage: Usage = field(default_factory=Usage)
 
@@ -68,7 +69,7 @@ def dispute(
     if not why.strip():
         raise ValueError("Say why the judge's score is wrong (--why)")
     if config.tasks is None:
-        raise ValueError("Disputes are about the judge: this project has no rubric")
+        raise ValueError("Disputes are about the judge: there is no judge prompt")
     results = bench_dir / "results.json"
     if not results.is_file():
         raise ValueError(f"No results.json in {bench_dir}")
@@ -133,17 +134,17 @@ def reject(config: Config, n: int) -> dict:
 
 async def check_judge(
     config: Config,
-    rubric: Path | None = None,
+    prompt: Path | None = None,
     repeats: int = 3,
     on_case: Callable[[CaseResult], None] | None = None,
 ) -> JudgeCheck:
-    """Grade every judge case `repeats` times with the rubric (the config's, or
-    another one to try) and compare with the user's scores."""
+    """Grade every judge case `repeats` times with the judge prompt (the config's,
+    or another one to try) and compare with the user's scores."""
     if config.judge_model is None:
         raise ValueError('No judge to check: set [judge] model = "provider:..."')
-    rubric = rubric or config.rubric
-    if rubric is None:
-        raise ValueError("No rubric to check")
+    prompt = prompt or config.judge_prompt
+    if prompt is None:
+        raise ValueError("No judge prompt to check: set [judge] prompt")
     cases = [(c, False) for c in _read(_cases_path(config))]
     if config.judge_holdout is not None:
         cases += [(c, True) for c in _read(config.judge_holdout)]
@@ -152,7 +153,7 @@ async def check_judge(
             "No judge cases yet: dispute wrong scores (nh judge dispute), then accept"
             " the ones you agree with (nh judge accept)"
         )
-    rubric_text = rubric.read_text(encoding="utf-8")
+    prompt_text = prompt.read_text(encoding="utf-8")
     limiter = asyncio.Semaphore(config.concurrency)
     usage = Usage()
 
@@ -161,7 +162,7 @@ async def check_judge(
         async with limiter:
             try:
                 verdict, used = await judge(
-                    config.judge_model, rubric_text, case["task"], case["transcript"]
+                    config.judge_model, prompt_text, case["task"], case["transcript"]
                 )
             except ValueError:  # an unusable reply: left out
                 return None
@@ -181,7 +182,7 @@ async def check_judge(
         return result
 
     results = await asyncio.gather(*(check(c, hidden) for c, hidden in cases))
-    return JudgeCheck(config.judge_model, rubric, list(results), usage)
+    return JudgeCheck(config.judge_model, prompt, list(results), usage)
 
 
 def summary(check: JudgeCheck, hidden: bool) -> str:

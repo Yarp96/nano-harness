@@ -4,7 +4,7 @@ Use an adapter when the tasks and the grading come from somewhere else: an exist
 benchmark with its own environment, simulated users or grader, or the user's own
 test system. The adapter runs the agent on a task and returns a score; `nh` does the
 rest as usual (repeats, reports, the gate, versions, hidden tasks). If plain tasks
-and a rubric can express the evals, use [evals.md](evals.md) instead: it's simpler.
+and a judge prompt can express the evals, use [evals.md](evals.md) instead: it's simpler.
 
 ## The module
 

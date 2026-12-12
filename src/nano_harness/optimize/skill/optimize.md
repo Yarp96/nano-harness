@@ -68,8 +68,8 @@ without the project's extras.
 ## When the judge seems wrong
 
 While reading transcripts, you'll sometimes disagree with the judge: a correct answer
-scored 0, a wrong one scored 1, reasoning that contradicts the rubric or misreads
-the conversation. Don't change the rubric or the evals, and don't shape the agent
+scored 0, a wrong one scored 1, reasoning that contradicts the judge prompt or misreads
+the conversation. Don't change the judge prompt or the evals, and don't shape the agent
 around the mistake. File a dispute and carry on:
 
 ```bash

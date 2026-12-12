@@ -6,13 +6,13 @@ agent = "qa_agent/agent.py"
 [evals]
 tasks   = "evals/tasks.jsonl"         # 200 questions the coding agent can read
 holdout = "evals/holdout.jsonl"       # 100 more, scored but never shown
-rubric  = "evals/rubric.md"
 checks  = "evals/checks.py"
 repeats     = 1                       # 200 questions are enough to tell gains from luck
 concurrency = 32
 
 [judge]
-model = "openai:gpt-6-luna"           # same cheap model as the agent
+model  = "openai:gpt-6-luna"          # same cheap model as the agent
+prompt = "evals/judge_prompt.md"
 
 [boost]
 versions    = 10
