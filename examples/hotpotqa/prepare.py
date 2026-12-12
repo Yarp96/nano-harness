@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import random
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -23,8 +25,8 @@ ROWS_URL = (
     "&config=distractor&split=validation&offset={}&length=1"
 )
 SPLIT_SIZE = 7405  # questions in the validation split
-VISIBLE = 50
-HIDDEN = 20
+VISIBLE = 200
+HIDDEN = 100
 SEED = 7
 HERE = Path(__file__).parent
 
@@ -48,8 +50,15 @@ def main() -> None:
 
 
 def fetch_row(index: int) -> dict:
-    with urllib.request.urlopen(ROWS_URL.format(index), timeout=30) as resp:
-        return json.load(resp)["rows"][0]["row"]
+    for wait in (5, 15, 30, 60, 120):
+        try:
+            with urllib.request.urlopen(ROWS_URL.format(index), timeout=30) as resp:
+                return json.load(resp)["rows"][0]["row"]
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                raise
+            time.sleep(wait)  # rate limited
+    raise RuntimeError(f"still rate limited on row {index}")
 
 
 def to_task(row: dict) -> dict:
