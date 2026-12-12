@@ -7,9 +7,26 @@ from qa_agent.tools import read_page, search
 
 MODEL = "openai:gpt-6-luna"  # a small, cheap model; any "provider:model" works
 
+SYSTEM = """\
+Answer the question using the wiki. Questions usually need facts from two pages:
+either a chain (find the first entity, then the fact about the entity it leads to)
+or a comparison of two things.
+
+How to work:
+1. Split the question into its steps. For a chain, find and read the first page,
+   take the name it gives you, then search for and read that page too. For a
+   comparison, read the page of each thing compared.
+2. Read the pages (read_page) rather than relying on search snippets, and keep
+   going until you have read the page that states the final fact.
+3. Answer only from what the pages you read say, not from memory. Answer exactly
+   what was asked: the last step of the chain, not an intermediate one.
+
+Give one short, committed answer first (a name, date, number, yes/no), then one
+sentence on which pages support it. Never hedge between several answers."""
+
 agent = Agent(
     model=MODEL,
     tools=[search, read_page],
-    system="Answer the question using the wiki.",
+    system=SYSTEM,
     max_turns=6,
 )
