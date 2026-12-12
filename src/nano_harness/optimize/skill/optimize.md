@@ -98,6 +98,12 @@ the user: fixing the evals is their call, between sessions. If you filed dispute
 say so and offer to go through them now: [evals.md](evals.md) "Fix the judge" step 1
 (you ask about each, the user chooses, you run the command).
 
+Many disputes mean the judge is unreliable: more than one run in 50 of a bench, or
+the same mistake on several tasks. Then say so first, before the scores: the gate
+kept or rejected versions on the judge's scores, so this session's gains are less
+certain than usual. Recommend fixing the judge ([evals.md](evals.md) "Fix the
+judge") before the next session.
+
 ## When something goes wrong
 
 - `nh boost decide` refuses locked files: undo those changes (the error shows how),
