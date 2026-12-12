@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,8 +83,11 @@ def dispute(
     if task is None:
         raise ValueError(f"Task {task_id!r} isn't in {config.tasks.name}")
 
+    where = bench_dir.name
+    if re.fullmatch(r"v\d+", where):  # every boost session has a v1: name the session
+        where = f"{bench_dir.parent.name}/{where}"
     case = {
-        "id": f"{task_id}@{bench_dir.name}#{repeat}",
+        "id": f"{task_id}@{where}#{repeat}",
         "task": task,
         "transcript": run["transcript"],
         "judge_score": run["judge_score"],

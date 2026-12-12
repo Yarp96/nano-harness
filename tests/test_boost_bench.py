@@ -671,6 +671,19 @@ async def test_judge_cases_from_dispute_to_check(tmp_path):
     with pytest.raises(ValueError, match="No dispute 1"):
         judge_cases.accept(config, 1)
 
+    # Boost versions are named per session: the same run of v1 in two sessions
+    for session in ("s1", "s2"):
+        (tmp_path / session).mkdir()
+        out.rename(tmp_path / session / "v1")
+        judge_cases.dispute(config, tmp_path / session / "v1", "b", 1.0, "again")
+        out = tmp_path / session / "v1"
+    assert [d["id"] for d in judge_cases.load_disputes(config)] == [
+        "b@s1/v1#1",
+        "b@s2/v1#1",
+    ]
+    for _ in range(2):
+        judge_cases.reject(config, 1)
+
     # The user said 1.0: the strict rubric disagrees, a lenient one agrees
     providers.register("rubricjudge", lambda **kw: RubricJudge())
     config.judge_model = "rubricjudge:m"
@@ -734,6 +747,6 @@ def test_cli_judge_dispute_list_accept(tmp_path, capsys):
         capsys.readouterr().out
     )
     assert main(["judge", "accept", "1", "--score", "0.9", *cfg]) == 0
-    assert 'cases = "evals/judge_cases.jsonl"' in capsys.readouterr().out
+    assert "dispute 1 is now a judge case in" in capsys.readouterr().out
     case = json.loads((tmp_path / "evals" / "judge_cases.jsonl").read_text("utf-8"))
     assert case["should_be"] == 0.9

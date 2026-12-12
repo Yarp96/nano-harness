@@ -262,9 +262,6 @@ def _judge_accept(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     path = judge_cases.accept(config, args.n, args.score)
     print(f"dispute {args.n} is now a judge case in {path}")
-    if config.judge_cases is None:
-        cases = path.relative_to(config.root).as_posix()
-        print(f'add it to {CONFIG_FILE}, under [judge]: cases = "{cases}"')
     return 0
 
 
@@ -285,19 +282,18 @@ async def _judge_check(args: argparse.Namespace) -> int:
                 config, rubric, args.runs, on_case=_print_case
             )
             checks.append(check)
+            print(f"  visible: {judge_cases.summary(check, hidden=False)}")
+            if any(r.hidden for r in check.results):
+                print(f"  hidden:  {judge_cases.summary(check, hidden=True)}")
+            print()
     finally:
         await providers.aclose()
-    for check in checks:
-        print(f"\n{check.rubric}")
-        print(f"  visible: {judge_cases.summary(check, hidden=False)}")
-        if any(r.hidden for r in check.results):
-            print(f"  hidden:  {judge_cases.summary(check, hidden=True)}")
     if len(checks) == 2:
         now, new = checks
         better = judge_cases.agreement(new, False) > judge_cases.agreement(now, False)
         held = judge_cases.agreement(new, True) >= judge_cases.agreement(now, True)
         verdict = "agrees with you more" if better and held else "is no better"
-        print(f"\nthe new rubric {verdict}")
+        print(f"the new rubric {verdict}")
     return 0
 
 
