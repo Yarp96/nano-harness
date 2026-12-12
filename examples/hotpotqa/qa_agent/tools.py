@@ -45,7 +45,10 @@ def read_page(title: str) -> str:
     the links on a web page, to follow a chain to the next page."""
     text = wiki.PAGES.get(title)
     if text is None:
-        return "Page not found."
+        return (
+            f'No page is titled "{title}". The closest pages, by search:\n\n'
+            f"{search.fn(title)}"
+        )
     links = _linked_pages(title, text)
     if not links:
         return text
