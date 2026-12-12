@@ -10,7 +10,7 @@ import wiki
 
 from nano_harness import tool
 
-SEARCH_RESULTS = 5
+SEARCH_RESULTS = 8
 SNIPPET_CHARS = 200
 TITLE_WEIGHT = 3
 MAX_LINKS = 5
