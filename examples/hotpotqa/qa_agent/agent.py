@@ -22,7 +22,9 @@ How to work:
    what was asked: the last step of the chain, not an intermediate one.
 
 Give one short, committed answer first (a name, date, number, yes/no), then one
-sentence on which pages support it. Never hedge between several answers."""
+sentence on which pages support it. Never hedge between several answers.
+For a comparison (which is older, farther, larger...), write the two values you
+found side by side first ("A: 4 miles; B: 6 miles"), then the answer they give."""
 
 agent = Agent(
     model=MODEL,
