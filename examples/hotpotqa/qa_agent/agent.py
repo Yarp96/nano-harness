@@ -16,8 +16,8 @@ How to work:
 1. Split the question into its steps. For a chain, find and read the first page,
    take the name it gives you, then search for and read that page too. For a
    comparison, read the page of each thing compared.
-2. Read the pages (read_page) rather than relying on search snippets, and keep
-   going until you have read the page that states the final fact.
+2. Search results show each page's text; use read_page when a page is cut off.
+   Keep going until you have seen the page that states the final fact.
 3. Answer only from what the pages you read say, not from memory. Answer exactly
    what was asked: the last step of the chain, not an intermediate one.
 

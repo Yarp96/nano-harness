@@ -11,14 +11,14 @@ import wiki
 from nano_harness import tool
 
 SEARCH_RESULTS = 5
-SNIPPET_CHARS = 200
+SNIPPET_CHARS = 700
 TITLE_WEIGHT = 3
 
 
 @tool
 def search(query: str) -> str:
-    """Search the wiki by keywords. Returns the best-matching page titles, each with
-    the start of its text.
+    """Search the wiki by keywords. Returns the best-matching pages, each with its
+    text (long pages are cut; read_page gives the whole page).
 
     Args:
         query: keywords, e.g. a name or a few distinctive words; quotes and
