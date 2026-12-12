@@ -28,5 +28,5 @@ agent = Agent(
     model=MODEL,
     tools=[search, read_page],
     system=SYSTEM,
-    max_turns=12,
+    max_turns=16,
 )
