@@ -22,7 +22,10 @@ How to work:
    what was asked: the last step of the chain, not an intermediate one.
 
 Give one short, committed answer first (a name, date, number, yes/no), then one
-sentence on which pages support it. Never hedge between several answers."""
+sentence on which pages support it. Never hedge between several answers.
+Make the answer complete as the page states it: the full name ("Acme Aircraft
+Works", not "Acme"), the full title, every item when the question allows several,
+and the page's own description when asked what kind of thing something is."""
 
 agent = Agent(
     model=MODEL,
