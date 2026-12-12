@@ -46,7 +46,7 @@ def test_gain_below_threshold_is_rejected():
     c = compare(before, after, threshold=0.05)
     assert not c.keep
     assert rules(c)["gain"] is False
-    assert "is below the threshold 0.05" in detail(c, "gain")
+    assert "is below the threshold 0.050" in detail(c, "gain")
 
 
 def test_lucky_gain_is_rejected():
@@ -172,7 +172,7 @@ def test_cli_compare_keep_and_reject(tmp_path, capsys):
     assert main(["compare", str(low), str(high), *gate]) == 0
     out = capsys.readouterr().out
     assert out.startswith("keep · score 0.20 → 0.65 (+0.45)")
-    assert "✓ gain +0.45 reaches the threshold 0.05" in out
+    assert "✓ gain +0.450 reaches the threshold 0.050" in out
     assert "- 6 of the 6 changed tasks ran once on a side" in out
     assert "- no hidden tasks" in out
     assert out.index("t0  0.20 → 0.90  +0.70") < out.index("t5  0.20 → 0.40  +0.20")
@@ -187,7 +187,7 @@ def test_cli_compare_keep_and_reject(tmp_path, capsys):
     assert data["rules"][0] == {
         "name": "gain",
         "passed": False,
-        "detail": "gain +0.45 is below the threshold 0.50",
+        "detail": "gain +0.450 is below the threshold 0.500",
     }
     assert data["to_confirm"] == [f"t{i}" for i in range(6)]
 

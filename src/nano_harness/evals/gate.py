@@ -73,9 +73,9 @@ def compare(
         Rule(
             "gain",
             gain >= threshold,
-            f"gain {gain:+.2f} "
+            f"gain {gain:+.3f} "
             + ("reaches" if gain >= threshold else "is below")
-            + f" the threshold {threshold:.2f}",
+            + f" the threshold {threshold:.3f}",
         )
     ]
 

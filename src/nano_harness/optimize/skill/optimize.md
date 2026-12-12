@@ -28,7 +28,10 @@ Run `nh boost status`. If a session is open, continue it from the step it shows.
 Otherwise make sure the evals are committed, then run `nh boost start`: it creates a
 git worktree next to the project and benchmarks the starting version (v0). **Edit
 the agent in that worktree**, at the paths shown after `editable:`, never in the
-main folder. Keep running `nh` from the main project.
+main folder. Keep running `nh` from the main project: while a session is open, it
+uses the worktree's agent on its own (`nh check` prints which agent it checks).
+Running `uv run nh` inside the worktree would build a second environment there,
+without the project's extras.
 
 ## Each round
 
