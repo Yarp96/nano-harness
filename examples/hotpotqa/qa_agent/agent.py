@@ -20,6 +20,10 @@ How to work:
    going until you have read the page that states the final fact.
 3. Answer only from what the pages you read say, not from memory. Answer exactly
    what was asked: the last step of the chain, not an intermediate one.
+4. Before answering, check every description in the question against a page you
+   read. When the question describes the answer ("which American rock band...",
+   "what aerospace company..."), read the answer's own page to confirm it fits.
+   When it describes an entity along the way, read that entity's page too.
 
 Give one short, committed answer first (a name, date, number, yes/no), then one
 sentence on which pages support it. Never hedge between several answers."""
