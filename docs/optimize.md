@@ -42,8 +42,9 @@ kept when all three hold:
 
 1. **Gain**: the mean score change on the visible tasks reaches `threshold`.
 2. **Not luck**: re-drawing each task's runs, the gain stays above 0 (95% of the
-   time). When changed tasks ran only once, they first run `confirm_runs` more times
-   on both versions. A gain of at least `clear_win` is kept even if luck isn't ruled
+   time). When changed tasks ran only once, or the gain reaches the threshold but
+   could be luck, the changed tasks first run `confirm_runs` more times on both
+   versions. A gain of at least `clear_win` is kept even if luck isn't ruled
    out.
 3. **Hidden tasks** don't get worse: a dip within `hidden_margin` is noise and
    passes, but not if it leaves the hidden score that far below v0's, so dips can't

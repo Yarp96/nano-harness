@@ -175,10 +175,10 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
     version.tokens = _tokens(result)
     version.agent_tokens = result.agent_tokens_per_run
     notes = []
-    tasks = comparison.to_confirm
+    tasks = _to_rerun(comparison)
     if tasks and comparison.gain >= config.threshold and config.confirm_runs > 0:
-        # Luck can't be measured from one run: run the changed tasks again, on the
-        # best version (checked out on the side) and on this one, then decide
+        # Luck is unclear (or can't be measured from one run): run the changed tasks
+        # again, on the best version (checked out on the side) and on this one
         n = config.confirm_runs
         confirm_best = await _bench_version(
             session, session.best, out / f"confirm-v{session.best}", tasks, n, on_run
@@ -383,6 +383,17 @@ def uncommitted_files(config: Config) -> list[str]:
 
 
 # --- Versions ---
+
+
+def _to_rerun(comparison: Comparison) -> list[str]:
+    """The changed tasks to run again before deciding: those that ran once, or else
+    every changed task when the luck rule failed (more runs may settle it)."""
+    if comparison.to_confirm:
+        return comparison.to_confirm
+    luck = next(r for r in comparison.rules if r.name == "luck")
+    if luck.passed is False:
+        return [t for t, (before, after) in comparison.tasks.items() if after != before]
+    return []
 
 
 def _best_runs(session: Session) -> tuple[dict[str, list[float]], set[str]]:

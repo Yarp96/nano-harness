@@ -440,3 +440,23 @@ def test_cli_boost_session(tmp_path, capsys):
 
     assert main(["boost", "finish", *cfg]) == 0
     assert "**v0 0.00 → v1 1.00** · 1 version tried, 1 kept" in capsys.readouterr().out
+
+
+def test_reruns_when_luck_is_unclear():
+    from nano_harness.evals.gate import compare
+
+    once = compare({"a": [0.0], "b": [0.5]}, {"a": [1.0], "b": [0.5]}, threshold=0.05)
+    assert versions._to_rerun(once) == ["a"]  # ran once: luck can't be measured
+    noisy_before = {t: [0.5, 0.5, 0.5] for t in "abcd"} | {"e": [1.0, 1.0]}
+    noisy_after = {
+        "a": [1.0, 0.0, 1.0],
+        "b": [0.0, 1.0, 1.0],
+        "c": [0.5, 0.5, 1.0],
+        "d": [0.0, 0.5, 0.5],
+        "e": [1.0, 1.0],
+    }
+    noisy = compare(noisy_before, noisy_after, threshold=0.05)
+    assert next(r for r in noisy.rules if r.name == "luck").passed is False
+    assert versions._to_rerun(noisy) == ["a", "b", "c", "d"]  # e didn't change
+    clear = compare({"a": [0.0, 0.0]}, {"a": [1.0, 1.0]}, threshold=0.05)
+    assert versions._to_rerun(clear) == []  # not luck: nothing to settle
