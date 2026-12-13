@@ -87,6 +87,17 @@ def test_hidden_task_regression_is_rejected():
     assert "t8" not in c.tasks and "t0" in c.tasks  # hidden tasks aren't listed
 
 
+def test_gain_and_luck_count_visible_tasks_only():
+    before = {"a": [0.0, 0.0], "b": [0.0, 0.0], "h": [1.0, 1.0]}
+    after = {"a": [1.0, 1.0], "b": [1.0, 1.0], "h": [1.0, 0.0]}
+    c = compare(before, after, threshold=0.05, hidden={"h"})
+    assert (c.gain, c.before, c.after) == (1.0, 0.0, 1.0)  # h's -0.5 isn't in it
+    assert c.interval == (1.0, 1.0)  # h's noisy runs aren't either
+    assert c.hidden_gain == -0.5
+    with pytest.raises(ValueError, match="no visible tasks in common"):
+        compare({"h": [0.5]}, {"h": [1.0]}, threshold=0.05, hidden={"h"})
+
+
 def test_v3_replay_one_run_then_confirmed():
     """The B4 run: v3 fixed 3 of 16 tasks and made none worse, with 1 run each."""
     before = {f"ok{i}": [1.0] for i in range(13)} | {f"fix{i}": [0.0] for i in range(3)}
@@ -158,6 +169,12 @@ def test_load_runs_drops_ungraded_runs(tmp_path):
     folder = write_results(tmp_path / "a", {"x": [0.5, None], "y": [None]}, ["y"])
     assert load_runs(folder) == ({"x": [0.5], "y": []}, {"y"})
     assert load_runs(folder / "results.json")[0]["x"] == [0.5]
+
+
+def test_load_runs_reads_the_hidden_tasks_benched_apart(tmp_path):
+    folder = write_results(tmp_path / "v1", {"x": [0.5]})
+    write_results(folder / "holdout", {"h": [1.0]}, ["h"])
+    assert load_runs(folder) == ({"x": [0.5], "h": [1.0]}, {"h"})
     with pytest.raises(ValueError, match="No bench results"):
         load_runs(tmp_path / "missing")
 

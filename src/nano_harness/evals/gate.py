@@ -1,8 +1,9 @@
 """`nh compare`: the gate. A candidate version is kept only if it's clearly better.
 
 Two benches are compared task by task, on the tasks both scored:
-1. Gain: the mean per-task score change must reach the threshold.
-2. Luck: would the changed tasks change the same way if they ran again? The 95%
+1. Gain: the mean per-task score change on the visible tasks must reach the
+   threshold.
+2. Luck: would the changed visible tasks change the same way if they ran again? The 95%
    bootstrap interval of the gain, drawing each task's runs again (the tasks stay
    the same), must be above 0. A gain of at least `clear_win` passes anyway: luck
    may be involved, but it's a candidate worth keeping. When a changed task ran
@@ -21,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 BOOTSTRAP_SAMPLES = 2000
+HOLDOUT_DIR = "holdout"  # a bench of the hidden tasks only, run after the visible ones
 CHANGES_SHOWN = 10  # tasks listed under "biggest changes"
 
 
@@ -34,9 +36,9 @@ class Rule:
 @dataclass
 class Comparison:
     keep: bool
-    before: float  # mean score over the tasks compared
+    before: float  # mean score over the visible tasks compared
     after: float
-    gain: float  # mean per-task change, after - before
+    gain: float  # mean per-task change on the visible tasks, after - before
     interval: tuple[float, float] | None  # 95% bootstrap interval of the gain
     hidden_gain: float | None  # mean change on the hidden tasks, if any
     rules: list[Rule]
@@ -67,7 +69,10 @@ def compare(
         )
     means = {t: (_mean(before[t]), _mean(after[t])) for t in shared}
     changes = {t: a - b for t, (b, a) in means.items()}
-    gain = round(sum(changes.values()) / len(shared), 4)
+    visible = [t for t in shared if t not in hidden]
+    if not visible:
+        raise ValueError("The two benches have no visible tasks in common")
+    gain = round(sum(changes[t] for t in visible) / len(visible), 4)
 
     rules = [
         Rule(
@@ -80,7 +85,7 @@ def compare(
     ]
 
     interval = None
-    changed = [t for t in shared if round(changes[t], 4) != 0]
+    changed = [t for t in visible if round(changes[t], 4) != 0]
     to_confirm = [t for t in changed if min(len(before[t]), len(after[t])) < 2]
     if not changed:
         rules.append(Rule("luck", None, "no task changed"))
@@ -94,7 +99,7 @@ def compare(
             )
         )
     else:
-        interval = _bootstrap(before, after, shared, random.Random(seed))
+        interval = _bootstrap(before, after, visible, random.Random(seed))
         low, high = interval
         passed = low > 0
         if low > 0:
@@ -141,8 +146,8 @@ def compare(
 
     return Comparison(
         keep=all(r.passed is not False for r in rules),
-        before=round(sum(b for b, _ in means.values()) / len(shared), 4),
-        after=round(sum(a for _, a in means.values()) / len(shared), 4),
+        before=round(sum(means[t][0] for t in visible) / len(visible), 4),
+        after=round(sum(means[t][1] for t in visible) / len(visible), 4),
         gain=gain,
         interval=interval,
         hidden_gain=hidden_gain,
@@ -159,7 +164,8 @@ def compare(
 
 def load_runs(path: str | Path) -> tuple[dict[str, list[float]], set[str]]:
     """Each task's run scores, and the hidden task ids, from a bench's results.json
-    (or the folder holding it). Runs without a score are left out."""
+    (or the folder holding it). Runs without a score are left out. A version benched
+    in two parts has its hidden tasks' bench in `holdout/`: both are read."""
     path = Path(path)
     if path.is_dir():
         path = path / "results.json"
@@ -170,7 +176,13 @@ def load_runs(path: str | Path) -> tuple[dict[str, list[float]], set[str]]:
         task_id: [r["score"] for r in task["runs"] if r["score"] is not None]
         for task_id, task in data["tasks"].items()
     }
-    return runs, set(data.get("hidden", []))
+    hidden = set(data.get("hidden", []))
+    holdout = path.parent / HOLDOUT_DIR / "results.json"
+    if holdout.is_file():
+        holdout_runs, holdout_hidden = load_runs(holdout)
+        runs |= holdout_runs
+        hidden |= holdout_hidden
+    return runs, hidden
 
 
 def format_comparison(c: Comparison) -> str:

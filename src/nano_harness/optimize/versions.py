@@ -8,6 +8,7 @@ is tagged `boost/<session>/vN`; v0 is the starting point.
 - The coding agent edits the agent in the worktree and commits with plain git.
 - `decide`: takes the commits since the best version as the next version, refuses
   them if they touch locked paths, benches it and runs the gate against the best one.
+  The hidden tasks run only once the visible ones pass, into `vN/holdout/`.
   Kept: the branch stays. Rejected: the branch moves back to the best version, and
   the rejected commit stays reachable by its tag.
 - `finish`: writes summary.md and closes the session; can remove the worktree.
@@ -29,7 +30,13 @@ from pathlib import Path
 
 from nano_harness.errors import AuthError
 from nano_harness.evals.config import CONFIG_FILE, Config, load_agent, load_config
-from nano_harness.evals.gate import Comparison, compare, format_comparison, load_runs
+from nano_harness.evals.gate import (
+    HOLDOUT_DIR,
+    Comparison,
+    compare,
+    format_comparison,
+    load_runs,
+)
 from nano_harness.evals.runner import BenchResult, CheckError, RunRecord, bench
 from nano_harness.optimize.git import (
     changed_files,
@@ -116,8 +123,9 @@ async def start(
                 git(top, *args)
         shutil.rmtree(runs, ignore_errors=True)
         raise
-    session.versions[0].score = result.score
+    session.versions[0].score = _visible_score(result)
     session.versions[0].tokens = _tokens(result)
+    session.versions[0].agent_tokens = result.agent_tokens_per_run
     save(session)
     _append(result.out_dir / "report.md", history(session))
     return session, result
@@ -146,22 +154,27 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
     except Exception as exc:  # the new code doesn't even import: reject it
         error = f"the agent doesn't load: {type(exc).__name__}: {exc}"
         return _reject_unbenched(session, version, out, error)
+    # The visible tasks first; the hidden ones only if they pass (see below)
+    best_runs, hidden = load_runs(session.runs / f"v{session.best}")
+    before = {t: scores for t, scores in best_runs.items() if t not in hidden}
     try:
-        result = await bench(worktree_config, out, on_run=on_run)
+        result = await bench(
+            worktree_config,
+            out,
+            task_ids=list(before) if hidden else None,
+            on_run=on_run,
+        )
     except (AuthError, ImportError, CheckError):
         raise  # setup problems (API key, missing SDK, evals): the version stays pending
     except Exception as exc:  # the new code crashes while running: reject it
         error = f"the agent crashes: {type(exc).__name__}: {exc}"
         return _reject_unbenched(session, version, out, error)
-    before, hidden_before = load_runs(session.runs / f"v{session.best}")
-    after, hidden_after = load_runs(out)
-    gate = {
-        "threshold": config.threshold,
-        "clear_win": config.clear_win,
-        "hidden": hidden_before | hidden_after,
-    }
+    after, _ = load_runs(out)
+    gate = {"threshold": config.threshold, "clear_win": config.clear_win}
     comparison = compare(before, after, **gate)
     version.tokens = _tokens(result)
+    version.agent_tokens = result.agent_tokens_per_run
+    notes = []
     tasks = comparison.to_confirm
     if tasks and comparison.gain >= config.threshold and config.confirm_runs > 0:
         # Luck can't be measured from one run: run the changed tasks again, on the
@@ -181,11 +194,35 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
             for task_id, scores in load_runs(folder)[0].items():
                 runs[task_id] = runs[task_id] + scores
         comparison = compare(before, after, **gate)
-        comparison.notes.append(
+        notes.append(
             f"ran the {len(tasks)} changed tasks {n} more times on"
             f" v{session.best} and v{version.n}"
         )
-    version.score = result.score
+    if comparison.keep and hidden:
+        # Better on the visible tasks: now check it isn't worse on the hidden ones.
+        # A version rejected on the visible tasks never pays for them.
+        try:
+            hidden_result = await bench(
+                worktree_config,
+                out / HOLDOUT_DIR,
+                task_ids=sorted(hidden),
+                on_run=on_run,
+            )
+        except (AuthError, ImportError, CheckError):
+            raise
+        except Exception as exc:
+            error = f"the agent crashes on the hidden tasks: {type(exc).__name__}"
+            return _reject_unbenched(session, version, out, error)
+        version.tokens += _tokens(hidden_result)
+        hidden_after, _ = load_runs(out / HOLDOUT_DIR)
+        hidden_before = {t: best_runs[t] for t in hidden}
+        comparison = compare(
+            before | hidden_before, after | hidden_after, hidden=hidden, **gate
+        )
+    elif hidden:
+        notes.append("the hidden tasks didn't run: the visible ones aren't better")
+    comparison.notes += notes
+    version.score = _visible_score(result)
     best_before = session.best
     if comparison.keep:
         version.status = "kept"
@@ -436,6 +473,16 @@ def _reject_unbenched(
     (out / "report.md").write_text(heading + "\n", encoding="utf-8")
     _append(out / "report.md", history(session))
     return Decision(version, session.versions[session.best])
+
+
+def _visible_score(result: BenchResult) -> float | None:
+    """The score on the visible tasks: what every version of a session is shown
+    with, since a version rejected on them never runs the hidden ones."""
+    hidden = set(result.hidden)
+    scores = [
+        s for t, s in result.task_scores.items() if t not in hidden and s is not None
+    ]
+    return round(sum(scores) / len(scores), 4) if scores else None
 
 
 def _tokens(result: BenchResult) -> int:

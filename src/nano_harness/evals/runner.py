@@ -73,6 +73,15 @@ class BenchResult:
     out_dir: Path
     hidden: list[str] = field(default_factory=list)  # ids of the hidden tasks
 
+    @property
+    def agent_tokens_per_run(self) -> int | None:
+        """The agent's tokens (in + out) per run: what one use of it costs."""
+        if not self.runs:
+            return None
+        return round(
+            (self.usage.input_tokens + self.usage.output_tokens) / len(self.runs)
+        )
+
 
 async def bench(
     config: Config,

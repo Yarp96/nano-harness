@@ -21,9 +21,10 @@ class Version:
     commit: str
     message: str  # what changed and why
     status: str  # "baseline", "pending" (not decided yet), "kept" or "rejected"
-    score: float | None = None
+    score: float | None = None  # on the visible tasks
     error: str | None = None  # why it couldn't be benched (e.g. the agent didn't load)
     tokens: int = 0  # used to bench it (agent + judge, confirmation runs included)
+    agent_tokens: int | None = None  # the agent's tokens per run, in its bench
 
 
 @dataclass
@@ -93,8 +94,8 @@ def history(session: Session) -> str:
     lines = [
         "## History",
         "",
-        "| Version | Score | Status | Tokens | Change |",
-        "|---|---|---|---|---|",
+        "| Version | Score | Status | Tokens | Agent tokens/run | Change |",
+        "|---|---|---|---|---|---|",
     ]
     for v in session.versions:
         status = v.status + (" (best)" if v.n == session.best else "")
@@ -102,7 +103,11 @@ def history(session: Session) -> str:
         if v.error:
             change += f" ({v.error})"
         change = change.replace("|", "\\|")
-        row = f"| v{v.n} | {score_text(v.score)} | {status} | {v.tokens:,} | {change} |"
+        agent = "-" if v.agent_tokens is None else f"{v.agent_tokens:,}"
+        row = (
+            f"| v{v.n} | {score_text(v.score)} | {status} | {v.tokens:,}"
+            f" | {agent} | {change} |"
+        )
         lines.append(row)
     return "\n".join(lines)
 

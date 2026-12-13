@@ -99,7 +99,7 @@ EXPECTED = """# Bench report
 
 **Score 0.41** · 4 tasks, 2 runs each · 2 runs with errors
 
-- Tokens: agent 1,234 in / 567 out · judge 2,000 in / 300 out
+- Tokens: agent 1,234 in / 567 out (225 per run) · judge 2,000 in / 300 out
 - Time: 14s in total, 1.8s per run
 
 ## Tasks, worst first

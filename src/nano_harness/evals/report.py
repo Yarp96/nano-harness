@@ -46,11 +46,13 @@ def _summary(result: BenchResult) -> str:
     errors = sum(r.error is not None for r in runs)
     per_run = sum(r.duration for r in runs) / len(runs) if runs else 0.0
     a, j = result.usage, result.judge_usage
+    agent_per_run = result.agent_tokens_per_run
+    agent_text = f" ({agent_per_run:,} per run)" if agent_per_run is not None else ""
     return (
         "# Bench report\n\n"
         f"**Score {_score(result.score)}** · {len(result.task_scores)} tasks"
         f", {_count(repeats, 'run')} each · {_count(errors, 'run')} with errors\n\n"
-        f"- Tokens: agent {a.input_tokens:,} in / {a.output_tokens:,} out"
+        f"- Tokens: agent {a.input_tokens:,} in / {a.output_tokens:,} out{agent_text}"
         f" · judge {j.input_tokens:,} in / {j.output_tokens:,} out\n"
         f"- Time: {result.duration:.0f}s in total, {per_run:.1f}s per run"
     )

@@ -40,12 +40,19 @@ its 20 hidden questions from 0.71 to 0.89.
 `nh boost decide` compares the new version with the best one, task by task. It's
 kept when all three hold:
 
-1. **Gain**: the mean score change reaches `threshold`.
+1. **Gain**: the mean score change on the visible tasks reaches `threshold`.
 2. **Not luck**: re-drawing each task's runs, the gain stays above 0 (95% of the
    time). When changed tasks ran only once, they first run `confirm_runs` more times
    on both versions. A gain of at least `clear_win` is kept even if luck isn't ruled
    out.
-3. **Hidden tasks** don't get worse.
+3. **Hidden tasks** don't get worse. They run only for a version that passes 1 and 2
+   (into `vN/holdout/`), so a version rejected on the visible tasks doesn't pay for
+   them.
+
+A version's score in the History table is its score on the visible tasks, the same
+for every version whether its hidden tasks ran or not. The table also shows the
+agent's tokens per run, so you see when a version scores better by making the agent
+costlier to use; the gate doesn't weigh it.
 
 ## What can't change
 

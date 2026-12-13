@@ -14,6 +14,7 @@ import pytest
 from nano_harness.cli import main
 from nano_harness.errors import AuthError
 from nano_harness.evals.config import load_config
+from nano_harness.evals.gate import load_runs
 from nano_harness.optimize import versions
 
 # The agent: answers question "qN" with "aN" when RIGHT, else "dunno"
@@ -107,7 +108,7 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert session.harness == "proj"
     assert result.score == 0.0
     assert git(repo, "rev-parse", "boost/s1/v0") == git(repo, "rev-parse", "HEAD")
-    assert "| v0 | 0.00 | baseline (best) | 60 | baseline |" in (
+    assert "| v0 | 0.00 | baseline (best) | 60 | 15 | baseline |" in (
         runs / "v0" / "report.md"
     ).read_text(encoding="utf-8")
     agent_file = worktree / "proj" / package / "agent.py"
@@ -171,9 +172,9 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     report = (runs / "v3" / "report.md").read_text(encoding="utf-8")
     assert "## Versus v1, the best so far" in report
     assert "Rejected: the branch is back at v1" in report
-    assert "| v3 | 0.00 | rejected | 60 | Answer vaguely |" in report
+    assert "| v3 | 0.00 | rejected | 60 | 15 | Answer vaguely |" in report
     # v1's 4 changed tasks ran twice more on both sides: 60 + 4 x 2 x 2 x 15
-    assert "| v1 | 1.00 | kept (best) | 300 | Answer the question |" in report
+    assert "| v1 | 1.00 | kept (best) | 300 | 15 | Answer the question |" in report
 
     # The budget (3 versions) is used up
     agent_file.write_text(AGENT.format(right=True) + "# again\n")
@@ -204,6 +205,88 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert versions.status(config).startswith("No open boost session. The last one, s1")
     with pytest.raises(ValueError, match="No open boost session"):
         await versions.decide(config)
+
+
+# An agent that answers only the questions in RIGHT correctly
+PICKY_AGENT = """
+from nano_harness import Agent
+from nano_harness.providers.fake import make_response
+
+RIGHT = {right!r}
+
+
+class Bot:
+    name = "bot"
+
+    async def complete(self, req):
+        question = req.messages[0].parts[0].text
+        return make_response(text="a" + question[1:] if question in RIGHT else "x")
+
+
+agent = Agent(model=Bot(), max_retries=0)
+"""
+VISIBLE = ["q0", "q1", "q2", "q3"]
+HIDDEN = ["q8", "q9"]
+
+
+async def test_hidden_tasks_run_only_for_versions_better_on_the_visible_ones(
+    tmp_path,
+):
+    repo, config_path, package = make_repo(tmp_path, commit=False)
+    proj = repo / "proj"
+    (proj / package / "agent.py").write_text(PICKY_AGENT.format(right=HIDDEN))
+    holdout = "\n".join(
+        f'{{"id": "h{i}", "input": "q{i}", "expected": "a{i}"}}' for i in (8, 9)
+    )
+    (proj / "evals" / "holdout.jsonl").write_text(holdout)
+    toml = (proj / "harness.toml").read_text()
+    toml = toml.replace("[evals]\n", '[evals]\nholdout = "evals/holdout.jsonl"\n')
+    (proj / "harness.toml").write_text(toml)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "first")
+    config = load_config(config_path)
+    runs = config.root / ".nh" / "runs" / "s1"
+    session, _ = await versions.start(config, "s1")
+    assert session.versions[0].score == 0.0  # the visible score: h8 and h9 don't count
+    agent_file = tmp_path / "repo.boost-s1" / "proj" / package / "agent.py"
+    worktree = tmp_path / "repo.boost-s1"
+
+    # v1: better on the visible tasks, worse on the hidden ones: rejected by them
+    agent_file.write_text(PICKY_AGENT.format(right=VISIBLE))
+    commit(worktree, "Fit the visible tasks")
+    decision = await versions.decide(config)
+    assert (decision.version.status, decision.version.score) == ("rejected", 1.0)
+    rules = {r.name: r.passed for r in decision.comparison.rules}
+    assert rules == {"gain": True, "luck": True, "hidden": False}
+    assert decision.comparison.gain == 1.0  # the visible tasks only
+    assert decision.comparison.hidden_gain == -1.0
+    assert decision.comparison.notes == [
+        "ran the 4 changed tasks 2 more times on v0 and v1"
+    ]
+    assert set(load_runs(runs / "v1")[0]) == {"t0", "t1", "t2", "t3", "h8", "h9"}
+
+    # v2: no better on the visible tasks: the hidden ones never run
+    agent_file.write_text(PICKY_AGENT.format(right=[]))
+    commit(worktree, "Answer nothing")
+    decision = await versions.decide(config)
+    assert decision.version.status == "rejected"
+    assert not (runs / "v2" / "holdout").exists()
+    assert decision.comparison.notes == [
+        "the hidden tasks didn't run: the visible ones aren't better"
+    ]
+    assert decision.version.tokens == 60  # 4 visible tasks, not 6
+    assert decision.version.agent_tokens == 15  # per run
+
+    # v3: better on both: kept, and its hidden runs are the next comparison's
+    agent_file.write_text(PICKY_AGENT.format(right=VISIBLE + HIDDEN))
+    commit(worktree, "Answer everything")
+    decision = await versions.decide(config)
+    assert (decision.version.status, decision.version.score) == ("kept", 1.0)
+    assert decision.comparison.hidden_gain == 0.0
+    assert load_runs(runs / "v3") == (
+        {t: [1.0] for t in ("t0", "t1", "t2", "t3", "h8", "h9")},
+        {"h8", "h9"},
+    )
 
 
 async def test_start_checks_and_rolls_back(tmp_path):
