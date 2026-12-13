@@ -49,7 +49,7 @@ agent = AlwaysAnswersAgent(
     model=MODEL,
     tools=[search, read_page],
     system=SYSTEM,
-    max_turns=10,
+    max_turns=12,
 )
 
 
