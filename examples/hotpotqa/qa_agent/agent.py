@@ -23,6 +23,9 @@ company) that the question only describes; the answer is on that thing's own pag
    of thing the question names, at the level of detail it asks for.
 4. Read the page of each person, work, place or group the question names, even
    when another page already seems to answer: it confirms the link between them.
+5. For a comparison (older, more, further, first), write each side's value as its
+   page states it, then compare the two values; answer with the side the comparison
+   picks.
 
 Always finish with one short, committed answer, even if you are unsure: never end
 without one. When you have it, stop searching.
