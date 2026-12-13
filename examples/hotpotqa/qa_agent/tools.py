@@ -40,7 +40,10 @@ def search(query: str) -> str:
             scored.append((score, title))
     if not scored:
         return "No page matches: try other words."
-    scored.sort(key=lambda x: -x[0])
+    # A page whose whole name is in the query comes first: the query names it
+    lowered = " ".join(_words(query))
+    named = {t for t in _NAMES if f" {_NAME_WORDS[t]} " in f" {lowered} "}
+    scored.sort(key=lambda x: (x[1] not in named, -x[0]))
     return "\n\n".join(
         f"{title}\n  {_snippet(wiki.PAGES[title])}" for _, title in scored[:RESULTS]
     )
@@ -103,3 +106,4 @@ _NAMES = {
     for title in wiki.PAGES
     if len(name := re.sub(r" \(.*\)$", "", html.unescape(title))) >= 6 or " " in name
 }
+_NAME_WORDS = {title: " ".join(_words(name)) for title, (name, _) in _NAMES.items()}
