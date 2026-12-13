@@ -15,6 +15,6 @@ model  = "openai:gpt-6-luna"          # same cheap model as the agent
 prompt = "evals/judge_prompt.md"
 
 [boost]
-versions    = 10
+versions    = 15
 threshold   = 0.01                    # near 0.90 single ideas gain +0.01/+0.02; the luck check guards
 editable    = ["qa_agent/"]           # wiki.py, the data, evals/ and this file are locked

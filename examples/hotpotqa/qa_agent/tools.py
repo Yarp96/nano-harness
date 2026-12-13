@@ -2,96 +2,23 @@
 
 from __future__ import annotations
 
-import math
-import re
-from collections import Counter
-
 import wiki
 
 from nano_harness import tool
 
-SEARCH_RESULTS = 8
-SNIPPET_CHARS = 200
-TITLE_WEIGHT = 3
-MAX_LINKS = 5
-MIN_LINK_CHARS = 5
-
 
 @tool
 def search(query: str) -> str:
-    """Search the wiki by keywords. Returns the best-matching page titles, each with
-    the start of its text.
-
-    Args:
-        query: keywords, e.g. a name or a few distinctive words; quotes and
-            operators are ignored.
-    """
-    words = set(_words(query))
-    scored = [
-        (sum(_IDF.get(w, 0) * min(terms[w], 3) for w in words), title)
-        for title, terms in _TERMS.items()
-    ]
-    ranked = [t for score, t in sorted(scored, key=lambda s: -s[0]) if score > 0]
-    if not ranked:
-        return "No results."
-    return "\n\n".join(
-        f"{t}: {wiki.PAGES[t][:SNIPPET_CHARS]}" for t in ranked[:SEARCH_RESULTS]
+    """Search the wiki."""
+    words = set(query.lower().split())
+    ranked = sorted(
+        wiki.PAGES,
+        key=lambda t: -len(words & set(f"{t} {wiki.PAGES[t]}".lower().split())),
     )
+    return "\n".join(ranked[:3])
 
 
 @tool
 def read_page(title: str) -> str:
-    """Read a wiki page. Ends with previews of the wiki pages it mentions, like
-    the links on a web page, to follow a chain to the next page."""
-    text = wiki.PAGES.get(title)
-    if text is None:
-        return "Page not found."
-    links = _linked_pages(title, text)
-    if not links:
-        return text
-    previews = "\n".join(f"- {t}: {wiki.PAGES[t][:SNIPPET_CHARS]}" for t in links)
-    return f"{text}\n\nLinked pages:\n{previews}"
-
-
-def _words(text: str) -> list[str]:
-    return re.findall(r"\w+", text.lower())
-
-
-def _linked_pages(title: str, text: str) -> list[str]:
-    linked = []
-    for match in _LINK_PATTERN.finditer(text):
-        target = _LINK_TARGETS[match.group(0)]
-        if target != title and target not in linked:
-            linked.append(target)
-    return linked[:MAX_LINKS]
-
-
-def _link_targets() -> dict[str, str]:
-    """The text that links to each page: its title, and its title without a
-    trailing "(...)" when no other page shares that name."""
-    targets = {t: t for t in wiki.PAGES if len(t) >= MIN_LINK_CHARS}
-    bases = Counter(re.sub(r" \(.*\)$", "", t) for t in wiki.PAGES)
-    for t in wiki.PAGES:
-        base = re.sub(r" \(.*\)$", "", t)
-        if base != t and bases[base] == 1 and len(base) >= MIN_LINK_CHARS:
-            targets.setdefault(base, t)
-    return targets
-
-
-def _page_terms(title: str) -> Counter:
-    terms = Counter(_words(wiki.PAGES[title]))
-    for w in _words(title):
-        terms[w] += TITLE_WEIGHT
-    return terms
-
-
-_TERMS = {title: _page_terms(title) for title in wiki.PAGES}
-_DOC_FREQ = Counter(w for terms in _TERMS.values() for w in terms)
-_IDF = {w: math.log(len(_TERMS) / df) for w, df in _DOC_FREQ.items()}
-_LINK_TARGETS = _link_targets()
-_LINK_PATTERN = re.compile(
-    "|".join(
-        rf"(?<!\w){re.escape(k)}(?!\w)"
-        for k in sorted(_LINK_TARGETS, key=len, reverse=True)
-    )
-)
+    """Read a wiki page."""
+    return wiki.PAGES.get(title, "Page not found.")
