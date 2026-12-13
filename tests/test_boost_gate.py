@@ -87,6 +87,38 @@ def test_hidden_task_regression_is_rejected():
     assert "t8" not in c.tasks and "t0" in c.tasks  # hidden tasks aren't listed
 
 
+def test_hidden_margin_lets_a_small_dip_pass_but_not_a_drift():
+    visible_before = {f"t{i}": [0.3, 0.3] for i in range(10)}
+    visible_after = {f"t{i}": [0.8, 0.8] for i in range(10)}
+    hidden = {f"h{i}" for i in range(10)}
+    before = visible_before | {h: [0.5] for h in hidden}
+    dip = visible_after | {h: [0.5] for h in hidden} | {"h0": [0.4]}  # -0.01 mean
+
+    c = compare(before, dip, threshold=0.05, hidden=hidden)
+    assert rules(c)["hidden"] is False  # no margin: any dip fails, as before
+    c = compare(before, dip, threshold=0.05, hidden=hidden, hidden_margin=0.01)
+    assert rules(c)["hidden"] is True
+    assert "changed -0.010 (a dip within the margin 0.010)" in detail(c, "hidden")
+
+    # The same dip after earlier ones: 0.03 below the start, so it fails
+    start = {h: [0.53] for h in hidden}
+    c = compare(
+        before,
+        dip,
+        threshold=0.05,
+        hidden=hidden,
+        hidden_margin=0.01,
+        hidden_start=start,
+    )
+    assert rules(c)["hidden"] is False
+    assert "changed -0.010, -0.040 since the start: the change may only fit" in (
+        detail(c, "hidden")
+    )
+    big = visible_after | {h: [0.4] for h in hidden}  # -0.1: a clear drop
+    c = compare(before, big, threshold=0.05, hidden=hidden, hidden_margin=0.01)
+    assert rules(c)["hidden"] is False
+
+
 def test_gain_and_luck_count_visible_tasks_only():
     before = {"a": [0.0, 0.0], "b": [0.0, 0.0], "h": [1.0, 1.0]}
     after = {"a": [1.0, 1.0], "b": [1.0, 1.0], "h": [1.0, 0.0]}

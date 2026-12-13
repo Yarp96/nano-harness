@@ -217,7 +217,12 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
         hidden_after, _ = load_runs(out / HOLDOUT_DIR)
         hidden_before = {t: best_runs[t] for t in hidden}
         comparison = compare(
-            before | hidden_before, after | hidden_after, hidden=hidden, **gate
+            before | hidden_before,
+            after | hidden_after,
+            hidden=hidden,
+            hidden_margin=config.hidden_margin,
+            hidden_start=load_runs(session.runs / "v0")[0],
+            **gate,
         )
     elif hidden:
         rule = next(r for r in comparison.rules if r.name == "hidden")

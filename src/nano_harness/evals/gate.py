@@ -9,8 +9,10 @@ Two benches are compared task by task, on the tasks both scored:
    may be involved, but it's a candidate worth keeping. When a changed task ran
    only once on a side, luck can't be measured: the rule is skipped and lists those
    tasks (`to_confirm`), which `nh boost decide` runs again before deciding.
-3. Hidden tasks: their mean change must not be negative, which catches a change
-   that only fits the tasks the optimizer can see.
+3. Hidden tasks: their mean change must not drop below -`hidden_margin`, which
+   catches a change that only fits the tasks the optimizer can see. The margin
+   lets a small dip from noise pass; given the starting version's runs, the
+   change since the start must stay above it too, so dips can't add up.
 A rule that's skipped doesn't block; any rule that fails rejects.
 """
 
@@ -54,9 +56,12 @@ def compare(
     threshold: float,
     clear_win: float | None = None,
     hidden: set[str] | frozenset[str] = frozenset(),
+    hidden_margin: float = 0.0,
+    hidden_start: dict[str, list[float]] | None = None,
     seed: int = 0,
 ) -> Comparison:
-    """Gate a candidate (`after`) against a baseline (`before`): run scores per task."""
+    """Gate a candidate (`after`) against a baseline (`before`): run scores per task.
+    `hidden_start`: the starting version's runs, to check the hidden tasks since."""
     shared = [t for t in before if before[t] and after.get(t)]
     if not shared:
         raise ValueError("The two benches have no scored tasks in common")
@@ -129,18 +134,22 @@ def compare(
         hidden_gain = round(
             sum(changes[t] for t in hidden_shared) / len(hidden_shared), 4
         )
-        rules.append(
-            Rule(
-                "hidden",
-                hidden_gain >= 0,
-                f"hidden tasks ({len(hidden_shared)}) changed {hidden_gain:+.2f}"
-                + (
-                    ""
-                    if hidden_gain >= 0
-                    else ": the change may only fit visible tasks"
-                ),
+        detail = f"hidden tasks ({len(hidden_shared)}) changed {hidden_gain:+.3f}"
+        passed = hidden_gain >= -hidden_margin
+        started = [t for t in hidden_shared if (hidden_start or {}).get(t)]
+        if started:
+            since = round(
+                sum(means[t][1] - _mean(hidden_start[t]) for t in started)
+                / len(started),
+                4,
             )
-        )
+            detail += f", {since:+.3f} since the start"
+            passed = passed and since >= -hidden_margin
+        if not passed:
+            detail += ": the change may only fit visible tasks"
+        elif hidden_margin and hidden_gain < 0:
+            detail += f" (a dip within the margin {hidden_margin:.3f})"
+        rules.append(Rule("hidden", passed, detail))
     else:
         rules.append(Rule("hidden", None, "no hidden tasks"))
 

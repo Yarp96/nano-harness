@@ -34,6 +34,7 @@ class Config:
     concurrency: int = 4  # runs at the same time
     threshold: float = 0.05  # score gain needed to keep a version
     clear_win: float = 0.10  # a gain this big is kept even if luck isn't ruled out
+    hidden_margin: float = 0.01  # a hidden-task dip this small is noise, not a fail
     confirm_runs: int = 2  # extra runs of changed tasks when luck is unclear (0: off)
     versions: int = 3  # changes a boost session may try
     token_budget: int | None = None  # tokens a session may use (agent + judge)
@@ -85,6 +86,7 @@ def load_config(path: str | Path = CONFIG_FILE) -> Config:
         concurrency=int(evals.get("concurrency", boost.get("concurrency", 4))),
         threshold=float(boost.get("threshold", 0.05)),
         clear_win=float(boost.get("clear_win", 0.10)),
+        hidden_margin=float(boost.get("hidden_margin", 0.01)),
         confirm_runs=int(boost.get("confirm_runs", 2)),
         versions=int(boost.get("versions", 3)),
         token_budget=int(boost["token_budget"]) if "token_budget" in boost else None,

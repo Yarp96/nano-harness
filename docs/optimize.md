@@ -45,9 +45,10 @@ kept when all three hold:
    time). When changed tasks ran only once, they first run `confirm_runs` more times
    on both versions. A gain of at least `clear_win` is kept even if luck isn't ruled
    out.
-3. **Hidden tasks** don't get worse. They run only for a version that passes 1 and 2
-   (into `vN/holdout/`), so a version rejected on the visible tasks doesn't pay for
-   them.
+3. **Hidden tasks** don't get worse: a dip within `hidden_margin` is noise and
+   passes, but not if it leaves the hidden score that far below v0's, so dips can't
+   add up. They run only for a version that passes 1 and 2 (into `vN/holdout/`), so
+   a version rejected on the visible tasks doesn't pay for them.
 
 The best version is compared with its runs so far: its own bench plus every rerun
 of its tasks by an earlier `decide`. A single run that won the gate is likely a bit
@@ -75,6 +76,7 @@ plain git in the worktree; `decide` turns those commits into the next version.
 | `[boost]` `patience` | none | stop after this many rejections in a row |
 | `[boost]` `threshold` | 0.05 | score gain needed to keep a version |
 | `[boost]` `clear_win` | 0.10 | a gain this big is kept even if luck isn't ruled out |
+| `[boost]` `hidden_margin` | 0.01 | a hidden-task dip this small is noise, not a reason to reject |
 | `[boost]` `confirm_runs` | 2 | extra runs of changed tasks when luck is unclear |
 
 ## Commands
