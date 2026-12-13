@@ -15,6 +15,7 @@ RESULTS = 5  # pages a search returns
 SNIPPET = 200  # characters of each page shown in the results
 TITLE_WEIGHT = 2.0  # a query word in the title counts this much more
 LINKS = 5  # pages a read_page result previews: those its text mentions
+LINK_PREVIEW = 700  # characters of each of them: most pages are shorter, shown whole
 
 
 @tool
@@ -59,7 +60,9 @@ def read_page(title: str) -> str:
     links = _mentioned(title, text)
     if not links:
         return text
-    previews = "\n\n".join(f"{t}\n  {_snippet(wiki.PAGES[t])}" for t in links)
+    previews = "\n\n".join(
+        f"{t}\n  {_snippet(wiki.PAGES[t], LINK_PREVIEW)}" for t in links
+    )
     return f"{text}\n\nPages this text mentions:\n\n{previews}"
 
 
@@ -81,9 +84,15 @@ def _mentioned(title: str, text: str) -> list[str]:
     return sorted(found, key=found.get)[:LINKS]
 
 
-def _snippet(text: str) -> str:
+def _short_name(title: str) -> str:
+    """How other pages name a page: its title without "(film)", "(cricketer)"...,
+    and without a qualifier after a comma ("Times Beach, Missouri": "Times Beach")."""
+    return re.sub(r" \(.*\)$", "", html.unescape(title)).split(", ")[0]
+
+
+def _snippet(text: str, length: int = SNIPPET) -> str:
     text = html.unescape(text)
-    return text if len(text) <= SNIPPET else text[:SNIPPET].rsplit(" ", 1)[0] + " ..."
+    return text if len(text) <= length else text[:length].rsplit(" ", 1)[0] + " ..."
 
 
 _INDEX = {
@@ -91,10 +100,10 @@ _INDEX = {
 }
 _DF = Counter(w for title_words, text_words in _INDEX.values() for w in title_words | text_words)
 _IDF = {w: math.log(len(_INDEX) / df) for w, df in _DF.items()}
-# A page's name in other pages' text: its title without "(film)", "(cricketer)"...,
-# as whole words. One-word names need 6 letters, so "Black" doesn't link a band.
+# A page's name in other pages' text, as whole words. One-word names need 6
+# letters, so "Black" doesn't link a band.
 _NAMES = {
     title: (name, re.compile(rf"\b{re.escape(name)}\b"))
     for title in wiki.PAGES
-    if len(name := re.sub(r" \(.*\)$", "", html.unescape(title))) >= 6 or " " in name
+    if len(name := _short_name(title)) >= 6 or " " in name
 }
