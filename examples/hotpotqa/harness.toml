@@ -7,7 +7,7 @@ agent = "qa_agent/agent.py"
 tasks   = "evals/tasks.jsonl"         # 200 questions the coding agent can read
 holdout = "evals/holdout.jsonl"       # 100 more, scored but never shown
 checks  = "evals/checks.py"
-repeats     = 1                       # 200 questions are enough to tell gains from luck
+repeats     = 2                       # two runs per question: small gains stand out from noise
 concurrency = 32
 
 [judge]
@@ -16,5 +16,5 @@ prompt = "evals/judge_prompt.md"
 
 [boost]
 versions    = 15
-threshold   = 0.01                    # near 0.90 single ideas gain +0.01/+0.02; the luck check guards
+threshold   = 0.005                   # near 0.93 single ideas gain +0.005/+0.01; the luck check guards
 editable    = ["qa_agent/"]           # wiki.py, the data, evals/ and this file are locked
