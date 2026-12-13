@@ -11,7 +11,7 @@ import wiki
 
 from nano_harness import tool
 
-RESULTS = 5  # pages a search returns
+RESULTS = 8  # pages a search returns
 SNIPPET = 200  # characters of each page shown in the results
 TITLE_WEIGHT = 2.0  # a query word in the title counts this much more
 LINKS = 5  # pages a read_page result previews: those its text mentions
