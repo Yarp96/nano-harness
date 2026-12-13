@@ -89,7 +89,9 @@ def _snippet(text: str) -> str:
 _INDEX = {
     title: (set(_words(title)), set(_words(text))) for title, text in wiki.PAGES.items()
 }
-_DF = Counter(w for title_words, text_words in _INDEX.values() for w in title_words | text_words)
+_DF = Counter(
+    w for title_words, text_words in _INDEX.values() for w in title_words | text_words
+)
 _IDF = {w: math.log(len(_INDEX) / df) for w, df in _DF.items()}
 # A page's name in other pages' text: its title without "(film)", "(cricketer)"...,
 # as whole words. One-word names need 6 letters, so "Black" doesn't link a band.

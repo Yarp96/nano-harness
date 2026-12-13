@@ -143,11 +143,11 @@ Everything happens on a git branch in a worktree next to your project, one commi
 version. When it's done, review `git diff boost/<session>/v0 boost/<session>` and merge
 it, or don't.
 
-![HotpotQA agent: 0.74 → 0.95, improved automatically](examples/hotpotqa/progress.svg)
+![HotpotQA agent: 0.74 → 0.93, improved automatically](examples/hotpotqa/progress.svg)
 
-On [HotpotQA](examples/hotpotqa), `/boost-agent` took a simple agent from 0.74 to
-0.95 in 20 tries, and the score on hidden questions rose with it (0.76 → 0.93). Every
-change was benchmarked; only real gains were kept.
+On [HotpotQA](examples/hotpotqa), one `/boost-agent` session took a simple agent from
+0.74 to 0.93 in 15 tries, and the score on hidden questions rose with it (0.74 →
+0.92). Every change was benchmarked; only real gains were kept.
 
 More: how sessions work and how a version is kept in
 [docs/optimize.md](docs/optimize.md).

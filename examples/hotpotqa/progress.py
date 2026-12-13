@@ -11,15 +11,8 @@ import pathlib
 import sys
 
 runs, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-SESSIONS = ["20261211-230922", "20261212-090237"]
-KEPT_BY_HAND = {("20261212-090237", 10)}  # +0.009, confirmed not luck
-LABELS = {
-    ("20261211-230922", 0): "Baseline",
-    ("20261211-230922", 1): "Better search",
-    ("20261211-230922", 4): "Multi-hop prompt",
-    ("20261212-090237", 1): "Page links",
-    ("20261212-090237", 10): "Wider search",
-}
+SESSION = "20261213-122552"
+LABELS = {0: "Baseline", 1: "Better search", 2: "Multi-hop prompt", 3: "Page links"}
 
 W, H = 880, 432
 L, R, T, B = 48, 132, 78, 56
@@ -33,16 +26,12 @@ def visible_score(path):
     return sum(scores) / len(scores)
 
 
-points = []  # (iteration, score, kept, key)
-for s in SESSIONS:
-    ses = json.loads((runs / s / "session.json").read_text(encoding="utf-8"))
-    for v in ses["versions"]:
-        if v["n"] == 0 and points:
-            continue  # session 2's v0 is session 1's best, measured again
-        key = (s, v["n"])
-        kept = v["status"] in ("baseline", "kept") or key in KEPT_BY_HAND
-        score = visible_score(runs / s / f"v{v['n']}" / "results.json")
-        points.append((len(points), score, kept, key))
+points = []  # (iteration, score, kept, version)
+ses = json.loads((runs / SESSION / "session.json").read_text(encoding="utf-8"))
+for v in ses["versions"]:
+    kept = v["status"] in ("baseline", "kept")
+    score = visible_score(runs / SESSION / f"v{v['n']}" / "results.json")
+    points.append((v["n"], score, kept, v["n"]))
 
 n = len(points) - 1
 
@@ -55,14 +44,15 @@ def y(v):
     return T + (H - T - B) * (Y1 - v) / (Y1 - Y0)
 
 
-first, last = points[0][1], points[-1][1]
+first = points[0][1]
+last = [v for _, v, kept, _ in points if kept][-1]  # the best version's score
 
 svg = []
 add = svg.append
 add(
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
     'font-family="system-ui, -apple-system, \'Segoe UI\', sans-serif" role="img" '
-    f'aria-label="Visible score of each version /boost-agent tried: {first:.2f} to {last:.2f} in {n} iterations">'
+    f'aria-label="Visible score of each version /boost-agent tried in one session: {first:.2f} to {last:.2f} in {n} iterations">'
 )
 add("""<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" class="ws" stop-opacity="0.16"/><stop offset="1" class="ws" stop-opacity="0"/></linearGradient></defs>
@@ -80,8 +70,8 @@ add(
     f"HotpotQA agent: {first:.2f} → {last:.2f}, improved automatically</text>"
 )
 add(
-    f'<text class="t2" x="{L}" y="55" font-size="13">{n} versions tried, '
-    "each scored on 200 questions.</text>"
+    f'<text class="t2" x="{L}" y="55" font-size="13">One session: {n} versions tried, '
+    "each scored on 200 questions; threshold 0.01.</text>"
 )
 
 # grid and y ticks
@@ -102,16 +92,6 @@ for i, *_ in points:
         )
 add(
     f'<text class="t2" x="{x(n / 2):.1f}" y="{H - 8}" font-size="11.5" text-anchor="middle">iteration</text>'
-)
-
-# threshold change, as a quiet note
-split = next(i for i, *_, k in points if k[0] == SESSIONS[1]) - 0.5
-add(
-    f'<line class="note" x1="{x(split):.1f}" x2="{x(split):.1f}" y1="{y(0.80):.1f}" y2="{H - B}" '
-    'stroke-width="1" stroke-dasharray="3 3"/>'
-)
-add(
-    f'<text class="t2" x="{x(split) + 6:.1f}" y="{y(0.80) + 4:.1f}" font-size="11">threshold 0.03 → 0.01</text>'
 )
 
 # best-so-far step line with a soft wash under it
