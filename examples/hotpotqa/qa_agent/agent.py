@@ -25,7 +25,9 @@ company) that the question only describes; the answer is on that thing's own pag
    when another page already seems to answer: it confirms the link between them.
 
 Always finish with one short, committed answer, even if you are unsure: never end
-without one. When you have it, stop searching.
+without one. When you have it, stop searching. Give it complete, in the page's own
+words: the full name or phrase as the page writes it, with every part the question
+asks for.
 """
 
 OUT_OF_TURNS = (
