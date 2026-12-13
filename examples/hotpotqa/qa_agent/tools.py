@@ -15,6 +15,7 @@ RESULTS = 5  # pages a search returns
 SNIPPET = 200  # characters of each page shown in the results
 TITLE_WEIGHT = 2.0  # a query word in the title counts this much more
 LINKS = 5  # pages a read_page result previews: those its text mentions
+LINK_PREVIEW = 700  # characters of each of them: most pages are shorter, shown whole
 
 
 @tool
@@ -59,7 +60,9 @@ def read_page(title: str) -> str:
     links = _mentioned(title, text)
     if not links:
         return text
-    previews = "\n\n".join(f"{t}\n  {_snippet(wiki.PAGES[t])}" for t in links)
+    previews = "\n\n".join(
+        f"{t}\n  {_snippet(wiki.PAGES[t], LINK_PREVIEW)}" for t in links
+    )
     return f"{text}\n\nPages this text mentions:\n\n{previews}"
 
 
@@ -81,9 +84,9 @@ def _mentioned(title: str, text: str) -> list[str]:
     return sorted(found, key=found.get)[:LINKS]
 
 
-def _snippet(text: str) -> str:
+def _snippet(text: str, length: int = SNIPPET) -> str:
     text = html.unescape(text)
-    return text if len(text) <= SNIPPET else text[:SNIPPET].rsplit(" ", 1)[0] + " ..."
+    return text if len(text) <= length else text[:length].rsplit(" ", 1)[0] + " ..."
 
 
 _INDEX = {
