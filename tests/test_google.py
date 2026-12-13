@@ -339,9 +339,7 @@ async def test_error_mapping_auth():
 async def test_error_mapping_bad_request():
     provider = GoogleProvider(api_key="fake")
     mock = AsyncMock(
-        side_effect=genai_errors.ClientError(
-            400, {"error": {"message": "bad request"}}
-        )
+        side_effect=genai_errors.ClientError(400, {"error": {"message": "bad request"}})
     )
     with (
         patch.object(provider._client.aio.models, "generate_content", mock),

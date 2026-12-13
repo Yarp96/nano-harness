@@ -14,9 +14,7 @@ async def test_bad_api_key_raises_auth_error(provider):
     p, model = resolve(f"{provider}:{MODELS[provider]}", api_key="invalid-key-123")
     try:
         with pytest.raises(AuthError):
-            await p.complete(
-                Request(model=model, messages=[user("hi")], max_tokens=16)
-            )
+            await p.complete(Request(model=model, messages=[user("hi")], max_tokens=16))
     finally:
         await p.aclose()
 

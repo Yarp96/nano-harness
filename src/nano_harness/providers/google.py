@@ -68,11 +68,13 @@ def build_request(req: Request) -> dict:
     if req.tools:
         declarations = []
         for t in req.tools:
-            declarations.append({
-                "name": t.name,
-                "description": t.description,
-                "parameters_json_schema": t.parameters,
-            })
+            declarations.append(
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters_json_schema": t.parameters,
+                }
+            )
         config["tools"] = [{"function_declarations": declarations}]
 
     # Structured output

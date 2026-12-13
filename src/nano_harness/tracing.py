@@ -16,7 +16,8 @@ _current_span: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "_current_span", default=None
 )
 _current_attrs: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
-    "_current_attrs", default={}  # noqa: B039 - never mutated, only replaced
+    "_current_attrs",
+    default={},  # noqa: B039 - never mutated, only replaced
 )
 
 

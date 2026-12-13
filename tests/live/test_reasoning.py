@@ -31,8 +31,9 @@ async def test_reasoning_tool_loop_round_trips(model, provider):
 async def test_gemini_usage_counts_thinking_tokens(model, provider):
     if provider != "google":
         pytest.skip("Gemini-specific usage field")
-    resp = await generate(model, PROMPT.replace("Use the tool for each city.", ""),
-                          **REASONING[provider])
+    resp = await generate(
+        model, PROMPT.replace("Use the tool for each city.", ""), **REASONING[provider]
+    )
     um = resp.raw.usage_metadata
     assert um.thoughts_token_count, "model did not think; test is inconclusive"
     assert resp.usage.output_tokens == (

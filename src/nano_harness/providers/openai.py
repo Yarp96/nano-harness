@@ -166,9 +166,7 @@ def parse_response(raw: openai.types.responses.Response) -> Response:
                 "provider": "openai",
                 "type": "reasoning",
                 "id": item.id,
-                "summary": [
-                    {"type": s.type, "text": s.text} for s in item.summary
-                ],
+                "summary": [{"type": s.type, "text": s.text} for s in item.summary],
             }
             if item.encrypted_content is not None:
                 provider_data["encrypted_content"] = item.encrypted_content

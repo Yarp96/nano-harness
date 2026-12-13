@@ -13,8 +13,7 @@ def check_refund_decision(task, result):
     if "refund" not in task:
         return None
     refunded = any(
-        not r.is_error and "Refund issued for" in r.content
-        for r in result.tool_results
+        not r.is_error and "Refund issued for" in r.content for r in result.tool_results
     )
     return refunded == task["refund"]
 

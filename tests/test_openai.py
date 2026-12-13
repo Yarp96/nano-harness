@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import openai
 import openai.types.responses as oai
@@ -29,6 +29,7 @@ from nano_harness.tools import Tool
 # ---------------------------------------------------------------------------
 # Helpers to build OpenAI SDK objects with required fields
 # ---------------------------------------------------------------------------
+
 
 def _make_usage(
     input_tokens: int = 10,
@@ -103,9 +104,7 @@ def _make_reasoning_item(
     return oai.ResponseReasoningItem(
         id="rs_test",
         summary=[
-            oai.response_reasoning_item.Summary(
-                text=summary_text, type="summary_text"
-            )
+            oai.response_reasoning_item.Summary(text=summary_text, type="summary_text")
         ],
         type="reasoning",
         encrypted_content=encrypted_content,
@@ -377,7 +376,7 @@ async def test_error_mapping_rate_limit():
     provider._client.responses.create = AsyncMock(
         side_effect=openai.RateLimitError(
             message="rate limited",
-            response=AsyncMock(status_code=429),
+            response=MagicMock(status_code=429),
             body=None,
         )
     )
@@ -391,7 +390,7 @@ async def test_error_mapping_auth():
     provider._client.responses.create = AsyncMock(
         side_effect=openai.AuthenticationError(
             message="bad key",
-            response=AsyncMock(status_code=401),
+            response=MagicMock(status_code=401),
             body=None,
         )
     )
@@ -405,7 +404,7 @@ async def test_error_mapping_bad_request():
     provider._client.responses.create = AsyncMock(
         side_effect=openai.BadRequestError(
             message="invalid",
-            response=AsyncMock(status_code=400),
+            response=MagicMock(status_code=400),
             body=None,
         )
     )

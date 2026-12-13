@@ -38,9 +38,7 @@ def resolve(model_string: str, **kwargs: Any) -> tuple[Provider, str]:
     fresh, uncached instance with those client options.
     """
     if ":" not in model_string:
-        raise ValueError(
-            f"Model string must be 'provider:model', got '{model_string}'"
-        )
+        raise ValueError(f"Model string must be 'provider:model', got '{model_string}'")
 
     prefix, model = model_string.split(":", 1)
 

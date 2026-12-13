@@ -68,11 +68,13 @@ def build_request(req: Request) -> dict:
     # Build tool definitions
     tools: list[dict] = []
     for t in req.tools:
-        tools.append({
-            "name": t.name,
-            "description": t.description,
-            "input_schema": t.parameters,
-        })
+        tools.append(
+            {
+                "name": t.name,
+                "description": t.description,
+                "input_schema": t.parameters,
+            }
+        )
 
     if tools:
         kwargs["tools"] = tools

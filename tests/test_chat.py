@@ -80,9 +80,7 @@ async def test_chat_messages_nest_under_chat_span_with_id():
     chat = Agent(model=FakeProvider(responses=[make_response(text="ok")])).chat()
     await chat.send("hi")
 
-    chat_span = next(
-        e["span_id"] for e in tracer.events if e.get("name") == "chat"
-    )
+    chat_span = next(e["span_id"] for e in tracer.events if e.get("name") == "chat")
     msg = next(e for e in tracer.events if e["type"] == "chat_message")
     assert msg["chat_id"] == chat.id
     run_span = next(e for e in tracer.events if e.get("name") == "agent_run")

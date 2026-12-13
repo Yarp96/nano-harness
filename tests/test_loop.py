@@ -124,9 +124,7 @@ async def test_agent_tool_loop():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 2, "b": 3})
-                ]
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 2, "b": 3})]
             ),
             make_response(text="The answer is 5"),
         ]
@@ -149,9 +147,7 @@ async def test_agent_parallel_tool_calls():
             make_response(
                 tool_calls=[
                     ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2}),
-                    ToolCall(
-                        id="c2", name="multiply", arguments={"a": 3, "b": 4}
-                    ),
+                    ToolCall(id="c2", name="multiply", arguments={"a": 3, "b": 4}),
                 ]
             ),
             make_response(text="add=3, multiply=12"),
@@ -171,9 +167,7 @@ async def test_agent_structured_output():
     class Answer:
         value: int
 
-    provider = FakeProvider(
-        responses=[make_response(text='{"value": 42}')]
-    )
+    provider = FakeProvider(responses=[make_response(text='{"value": 42}')])
     agent = Agent(model=provider, response_format=Answer)
     result = await agent.run("answer?")
     assert result.parsed == Answer(value=42)
@@ -189,9 +183,7 @@ async def test_agent_max_turns():
         responses.append(
             make_response(
                 tool_calls=[
-                    ToolCall(
-                        id=f"c{i}", name="add", arguments={"a": 1, "b": 1}
-                    )
+                    ToolCall(id=f"c{i}", name="add", arguments={"a": 1, "b": 1})
                 ]
             )
         )
@@ -249,9 +241,7 @@ async def test_agent_on_tool_call_deny():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})
-                ]
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})]
             ),
             make_response(text="ok, tool was denied"),
         ]
@@ -276,9 +266,7 @@ async def test_agent_on_tool_call_approve():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 2, "b": 3})
-                ]
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 2, "b": 3})]
             ),
             make_response(text="5"),
         ]
@@ -314,9 +302,7 @@ async def test_agent_usage_aggregation_multi_turn():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})
-                ],
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})],
                 usage=Usage(input_tokens=100, output_tokens=20),
             ),
             make_response(
@@ -338,9 +324,7 @@ async def test_agent_token_budget():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})
-                ],
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})],
                 usage=Usage(input_tokens=500, output_tokens=500),
             ),
             make_response(
@@ -376,9 +360,7 @@ async def test_event_stream_tool_turn():
     provider = FakeProvider(
         responses=[
             make_response(
-                tool_calls=[
-                    ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})
-                ]
+                tool_calls=[ToolCall(id="c1", name="add", arguments={"a": 1, "b": 2})]
             ),
             make_response(text="3"),
         ]
@@ -406,9 +388,7 @@ async def test_event_stream_max_turns():
         responses=[
             make_response(
                 tool_calls=[
-                    ToolCall(
-                        id=f"c{i}", name="add", arguments={"a": 1, "b": 1}
-                    )
+                    ToolCall(id=f"c{i}", name="add", arguments={"a": 1, "b": 1})
                 ]
             )
             for i in range(5)

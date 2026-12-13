@@ -126,12 +126,10 @@ async def test_parallel_spans_isolated():
 
     # Both a and b should have root as parent
     a_start = next(
-        e for e in t.events
-        if e.get("name") == "a" and e["type"] == "span_start"
+        e for e in t.events if e.get("name") == "a" and e["type"] == "span_start"
     )
     b_start = next(
-        e for e in t.events
-        if e.get("name") == "b" and e["type"] == "span_start"
+        e for e in t.events if e.get("name") == "b" and e["type"] == "span_start"
     )
     in_a = next(e for e in t.events if e["type"] == "in_a")
     in_b = next(e for e in t.events if e["type"] == "in_b")
@@ -166,4 +164,3 @@ async def test_jsonl_tracer_valid_json():
             parsed = json.loads(line)
             assert "type" in parsed
             assert "timestamp" in parsed
-

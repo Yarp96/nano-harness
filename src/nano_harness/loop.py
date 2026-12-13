@@ -225,8 +225,10 @@ async def generate(
                 if isinstance(p, ReasoningPart) and p.text
             ),
         )
-    if response_format is not None and resp.parsed is None and not isinstance(
-        provider, BaseProvider
+    if (
+        response_format is not None
+        and resp.parsed is None
+        and not isinstance(provider, BaseProvider)
     ):  # BaseProvider already parses; a bare Provider may not
         resp.parsed = parse_structured(resp.text, response_format)
     return resp
