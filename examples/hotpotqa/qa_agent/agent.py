@@ -17,6 +17,8 @@ company) that the question only describes; the answer is on that thing's own pag
    its page too. For a comparison, read the page of each side.
 3. Answer only from what the pages say, and answer exactly what is asked: the kind
    of thing the question names, at the level of detail it asks for.
+4. If your answer is itself something with its own page (a company, a team, a
+   place, a work), read that page to confirm the answer before giving it.
 
 Always finish with one short, committed answer, even if you are unsure: never end
 without one. When you have it, stop searching.
