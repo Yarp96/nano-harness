@@ -11,12 +11,21 @@ import pathlib
 import sys
 
 runs, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-SESSION = "20261213-122552"
-LABELS = {0: "Baseline", 1: "Better search", 2: "Multi-hop prompt", 3: "Page links"}
+SESSION = "20261213-131811"
+LABELS = {
+    0: "Baseline",
+    1: "Better search",
+    2: "Multi-hop prompt",
+    3: "Page links",
+    4: "Longer link previews",
+    10: "Read the pages the question names",
+}
+LABEL_LEFT = {3}  # close steps: this label goes left of its dot
+GATE_CHANGE = 10  # from this version on, the gate reran borderline gains
 
 W, H = 880, 432
 L, R, T, B = 48, 132, 78, 56
-Y0, Y1 = 0.70, 0.96
+Y0, Y1 = 0.65, 0.96
 
 
 def visible_score(path):
@@ -71,12 +80,12 @@ add(
 )
 add(
     f'<text class="t2" x="{L}" y="55" font-size="13">One session: {n} versions tried, '
-    "each scored on 200 questions; threshold 0.01.</text>"
+    "each scored on 200 questions, 2 runs each; threshold 0.005.</text>"
 )
 
 # grid and y ticks
-for i in range(6):
-    v = 0.70 + 0.05 * i
+for i in range(round((Y1 - Y0) / 0.05) + 1):
+    v = Y0 + 0.05 * i
     cls = "axis" if i == 0 else "grid"
     add(
         f'<line class="{cls}" x1="{L}" x2="{W - R + 24}" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke-width="1"/>'
@@ -92,6 +101,17 @@ for i, *_ in points:
         )
 add(
     f'<text class="t2" x="{x(n / 2):.1f}" y="{H - 8}" font-size="11.5" text-anchor="middle">iteration</text>'
+)
+
+# where the gate started rerunning borderline gains, as a quiet note
+gx = x(GATE_CHANGE - 0.5)
+add(
+    f'<line class="note" x1="{gx:.1f}" x2="{gx:.1f}" y1="{y(0.80):.1f}" y2="{H - B}" '
+    'stroke-width="1" stroke-dasharray="3 3"/>'
+)
+add(
+    f'<text class="t2" x="{gx + 6:.1f}" y="{y(0.80) + 4:.1f}" font-size="11">'
+    "gate reruns borderline gains</text>"
 )
 
 # best-so-far step line with a soft wash under it
@@ -117,8 +137,11 @@ for i, v, kept, key in points:
             f'<circle class="s ring" cx="{x(i):.1f}" cy="{y(v):.1f}" r="4.5" stroke-width="2"/>'
         )
         dx, dy = (14, 4) if i == n else (10, 26)
+        anchor = "start"
+        if key in LABEL_LEFT:
+            dx, dy, anchor = -12, 4, "end"
         add(
-            f'<text x="{x(i) + dx:.1f}" y="{y(v) + dy:.1f}" font-size="12">'
+            f'<text x="{x(i) + dx:.1f}" y="{y(v) + dy:.1f}" font-size="12" text-anchor="{anchor}">'
             f'<tspan class="t1" font-weight="600">{v:.2f}</tspan>'
             f'<tspan class="t2" dx="5">{LABELS[key]}</tspan></text>'
         )

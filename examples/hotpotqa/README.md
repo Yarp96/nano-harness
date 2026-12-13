@@ -18,27 +18,29 @@ A run's score is the mean of the judge's score and `read_sources`.
 
 ## Results
 
-![HotpotQA agent: 0.74 → 0.93, improved automatically](progress.svg)
+![HotpotQA agent: 0.72 → 0.94, improved automatically](progress.svg)
 
-One `/boost-agent` session tried 15 versions (gpt-6-luna, one run per question,
-threshold 0.01). Each dot is one version; the filled ones on the line were kept,
-the rings were rejected. A rejected version can score above the line on its single
-run: it's kept only if the gain is at least the threshold and survives reruns.
+One `/boost-agent` session tried 15 versions (gpt-6-luna, two runs per question,
+threshold 0.005). Each dot is one version; the filled ones on the line were kept,
+the rings were rejected. A rejected version can score above the line: it's kept only
+if the gain reaches the threshold and survives reruns.
 
 | Kept version | Visible | Hidden |
 |---|---|---|
-| Starting version: word-overlap search returning 3 bare titles, exact-title `read_page`, a one-line prompt, 6 turns | 0.74 | 0.74 |
-| Search weighs rare words and title matches more, ignores punctuation, returns 5 results with snippets | 0.87 | 0.86 |
-| A prompt for multi-hop questions (find what the question describes, read both pages, one committed answer), 10 turns | 0.90 | 0.88 |
-| `read_page` ends with previews of the pages its text mentions, like links | 0.93 | 0.92 |
+| Starting version: word-overlap search returning 3 bare titles, exact-title `read_page`, a one-line prompt, 6 turns | 0.72 | 0.76 |
+| Search weighs rare words and title matches more, ignores punctuation, returns 5 results with snippets | 0.87 | 0.88 |
+| A prompt for multi-hop questions (find what the question describes, read both pages, one committed answer), 10 turns | 0.89 | 0.88 |
+| `read_page` ends with previews of the pages its text mentions, like links | 0.92 | 0.91 |
+| Those previews show up to 700 characters (most pages whole) instead of 200 | 0.93 | 0.91 |
+| Read the page of each thing the question names; at the turn limit, one more turn without tools to answer | 0.94 | 0.91 |
 
 Hidden scores rose with visible ones, so the gains aren't fitted to the visible
-questions. The next 12 versions (checking every link of the reasoning, more search
-results, longer link previews, more reasoning effort, an answer at the turn limit)
-all landed within ±0.012 of 0.93, inside the noise of one run per question, so none
-was kept; their hidden questions never ran, which cut a rejected version's cost to
-about half of a kept one's. Several remaining failures are the data's: reference
-answers the pages contradict, and questions too vague to answer.
-`git diff 533e2f4 -- qa_agent/` shows everything the session changed.
+questions. Versions 7 to 9 each gained about +0.006 but were rejected because luck
+couldn't be ruled out: with two runs per question the gate didn't rerun anything.
+From version 10 it reruns the changed tasks when a gain reaches the threshold but
+could be luck, and version 10 (version 8's change, submitted again) was kept.
+Rejected versions never ran the 100 hidden questions, a third of each bench. Several remaining failures are the data's: reference answers the pages
+contradict, and questions too vague to answer.
+`git diff 2072422 -- qa_agent/` shows everything the session changed.
 
 Try it from this folder: `uv run nh check`, `uv run nh bench`, then `/boost-agent`.

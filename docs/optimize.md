@@ -33,7 +33,7 @@ review `git diff boost/<session>/v0 boost/<session>` and merge it, or don't.
 try it on: `/boost-agent` took it from 0.56 to 0.87 in 3 versions.
 [`examples/hotpotqa/`](../examples/hotpotqa) answers HotpotQA questions over a small
 wiki, graded by our own judge and checks: one session of 15 versions took it from
-0.74 to 0.93, and its 100 hidden questions from 0.74 to 0.92.
+0.72 to 0.94, and its 100 hidden questions from 0.76 to 0.91.
 
 ## How a version is kept
 
