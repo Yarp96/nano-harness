@@ -12,7 +12,7 @@ import wiki
 from nano_harness import tool
 
 RESULTS = 5  # pages a search returns
-SNIPPET = 200  # characters of each page shown in the results
+SNIPPET = 400  # characters of each page shown in the results
 TITLE_WEIGHT = 2.0  # a query word in the title counts this much more
 LINKS = 5  # pages a read_page result previews: those its text mentions
 LINK_PREVIEW = 700  # characters of each of them: most pages are shorter, shown whole
