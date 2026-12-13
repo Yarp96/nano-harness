@@ -7,9 +7,24 @@ from qa_agent.tools import read_page, search
 
 MODEL = "openai:gpt-6-luna"  # a small, cheap model; any "provider:model" works
 
+SYSTEM = """\
+You answer questions using a wiki, with two tools: search and read_page.
+
+Most questions need two pages. One page names something (a person, a film, a
+company) that the question only describes; the answer is on that thing's own page.
+1. Find what the question describes, then read its page.
+2. If the answer is about something else that page names, search for that and read
+   its page too. For a comparison, read the page of each side.
+3. Answer only from what the pages say, and answer exactly what is asked: the kind
+   of thing the question names, at the level of detail it asks for.
+
+Always finish with one short, committed answer, even if you are unsure: never end
+without one. When you have it, stop searching.
+"""
+
 agent = Agent(
     model=MODEL,
     tools=[search, read_page],
-    system="Answer the question using the wiki.",
-    max_turns=6,
+    system=SYSTEM,
+    max_turns=10,
 )
