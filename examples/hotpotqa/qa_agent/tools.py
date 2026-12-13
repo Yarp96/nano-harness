@@ -84,6 +84,12 @@ def _mentioned(title: str, text: str) -> list[str]:
     return sorted(found, key=found.get)[:LINKS]
 
 
+def _short_name(title: str) -> str:
+    """How other pages name a page: its title without "(film)", "(cricketer)"...,
+    and without a qualifier after a comma ("Times Beach, Missouri": "Times Beach")."""
+    return re.sub(r" \(.*\)$", "", html.unescape(title)).split(", ")[0]
+
+
 def _snippet(text: str, length: int = SNIPPET) -> str:
     text = html.unescape(text)
     return text if len(text) <= length else text[:length].rsplit(" ", 1)[0] + " ..."
@@ -96,10 +102,10 @@ _DF = Counter(
     w for title_words, text_words in _INDEX.values() for w in title_words | text_words
 )
 _IDF = {w: math.log(len(_INDEX) / df) for w, df in _DF.items()}
-# A page's name in other pages' text: its title without "(film)", "(cricketer)"...,
-# as whole words. One-word names need 6 letters, so "Black" doesn't link a band.
+# A page's name in other pages' text, as whole words. One-word names need 6
+# letters, so "Black" doesn't link a band.
 _NAMES = {
     title: (name, re.compile(rf"\b{re.escape(name)}\b"))
     for title in wiki.PAGES
-    if len(name := re.sub(r" \(.*\)$", "", html.unescape(title))) >= 6 or " " in name
+    if len(name := _short_name(title)) >= 6 or " " in name
 }
