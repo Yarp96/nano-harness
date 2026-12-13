@@ -17,6 +17,9 @@ company) that the question only describes; the answer is on that thing's own pag
    its page too. For a comparison, read the page of each side.
 3. Answer only from what the pages say, and answer exactly what is asked: the kind
    of thing the question names, at the level of detail it asks for.
+4. When several things could fit (several shows, editions, missions, employers),
+   pick the one that matches every detail the question gives, not the best-known
+   one, and answer about that one.
 
 Always finish with one short, committed answer, even if you are unsure: never end
 without one. When you have it, stop searching.
