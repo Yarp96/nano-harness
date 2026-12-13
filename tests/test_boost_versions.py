@@ -271,9 +271,12 @@ async def test_hidden_tasks_run_only_for_versions_better_on_the_visible_ones(
     decision = await versions.decide(config)
     assert decision.version.status == "rejected"
     assert not (runs / "v2" / "holdout").exists()
-    assert decision.comparison.notes == [
-        "the hidden tasks didn't run: the visible ones aren't better"
-    ]
+    hidden_rule = next(r for r in decision.comparison.rules if r.name == "hidden")
+    assert hidden_rule.passed is None  # skipped, not failed
+    assert (
+        hidden_rule.detail
+        == "hidden tasks (2) didn't run: the visible ones aren't better"
+    )
     assert decision.version.tokens == 60  # 4 visible tasks, not 6
     assert decision.version.agent_tokens == 15  # per run
 

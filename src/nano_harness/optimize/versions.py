@@ -220,7 +220,10 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
             before | hidden_before, after | hidden_after, hidden=hidden, **gate
         )
     elif hidden:
-        notes.append("the hidden tasks didn't run: the visible ones aren't better")
+        rule = next(r for r in comparison.rules if r.name == "hidden")
+        rule.detail = (
+            f"hidden tasks ({len(hidden)}) didn't run: the visible ones aren't better"
+        )
     comparison.notes += notes
     version.score = _visible_score(result)
     best_before = session.best
