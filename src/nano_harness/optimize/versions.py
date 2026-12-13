@@ -155,7 +155,7 @@ async def decide(config: Config, on_run: OnRun | None = None) -> Decision:
         error = f"the agent doesn't load: {type(exc).__name__}: {exc}"
         return _reject_unbenched(session, version, out, error)
     # The visible tasks first; the hidden ones only if they pass (see below)
-    best_runs, hidden = load_runs(session.runs / f"v{session.best}")
+    best_runs, hidden = _best_runs(session)
     before = {t: scores for t, scores in best_runs.items() if t not in hidden}
     try:
         result = await bench(
@@ -378,6 +378,22 @@ def uncommitted_files(config: Config) -> list[str]:
 
 
 # --- Versions ---
+
+
+def _best_runs(session: Session) -> tuple[dict[str, list[float]], set[str]]:
+    """The best version's runs, and the hidden task ids: its bench plus every
+    confirmation run of it so far, from the decide that kept it (`vN/confirm/`) and
+    from later ones (`v*/confirm-vN/`). Its bench is one run per task that won the
+    gate, so likely lucky; the extra runs bring each task's score back to normal."""
+    n = session.best
+    runs, hidden = load_runs(session.runs / f"v{n}")
+    extra = [session.runs / f"v{n}" / "confirm"]
+    extra += sorted(session.runs.glob(f"v*/confirm-v{n}"))
+    for folder in extra:
+        if (folder / "results.json").is_file():
+            for task_id, scores in load_runs(folder)[0].items():
+                runs[task_id] = runs.get(task_id, []) + scores
+    return runs, hidden
 
 
 def _new_version(session: Session, config: Config) -> Version:

@@ -49,6 +49,10 @@ kept when all three hold:
    (into `vN/holdout/`), so a version rejected on the visible tasks doesn't pay for
    them.
 
+The best version is compared with its runs so far: its own bench plus every rerun
+of its tasks by an earlier `decide`. A single run that won the gate is likely a bit
+lucky; the reruns keep the bar at its real level.
+
 A version's score in the History table is its score on the visible tasks, the same
 for every version whether its hidden tasks ran or not. The table also shows the
 agent's tokens per run, so you see when a version scores better by making the agent

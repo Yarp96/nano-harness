@@ -149,6 +149,8 @@ async def test_boost_session_keeps_better_versions_and_tags_every_one(tmp_path):
     assert luck.passed is True and "not luck" in luck.detail
     assert (runs / "v1" / "confirm-v0" / "results.json").is_file()
     assert (runs / "v1" / "confirm" / "results.json").is_file()
+    # v1 is now the best: next versions face its bench plus those reruns
+    assert versions._best_runs(versions.open_session(config.root))[0]["t0"] == [1.0] * 3
     assert git(repo, "worktree", "list").count("\n") == 1  # the side checkout is gone
 
     # v2: code that doesn't load is rejected without a bench
@@ -264,6 +266,10 @@ async def test_hidden_tasks_run_only_for_versions_better_on_the_visible_ones(
         "ran the 4 changed tasks 2 more times on v0 and v1"
     ]
     assert set(load_runs(runs / "v1")[0]) == {"t0", "t1", "t2", "t3", "h8", "h9"}
+    # v0 stays the best: the next version faces its bench plus v1's reruns of it
+    best, hidden = versions._best_runs(versions.open_session(config.root))
+    assert best["t0"] == [0.0, 0.0, 0.0] and best["h8"] == [1.0]
+    assert hidden == {"h8", "h9"}
 
     # v2: no better on the visible tasks: the hidden ones never run
     agent_file.write_text(PICKY_AGENT.format(right=[]))
