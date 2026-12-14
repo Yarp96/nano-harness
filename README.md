@@ -12,11 +12,11 @@ Build an agent, measure it, and let your coding agent improve it.
 
 ## Install
 
-Requires Python 3.11+. nano-harness isn't on PyPI yet, so install it from a local clone
+Requires Python 3.11+. nano-harness isn't on PyPI yet, so install it from GitHub
 with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv add --editable "/path/to/nano-harness[openai]"   # or [anthropic], [google], [all]
+uv add "nano-harness[openai] @ git+https://github.com/Yarp96/nano-harness"   # or [anthropic], [google], [all]
 ```
 
 Put your API keys in `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`)
